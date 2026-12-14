@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { CustomizeView } from "@/components/booth/CustomizeView";
+import { CustomizeStep } from "@/components/booth/CustomizeStep";
 
 export const metadata: Metadata = { title: "Customize · photo/booth" };
 
 export default function CustomizePage() {
-  return <CustomizeView />;
+  return <CustomizeStep />;
 }

@@ -10,31 +10,41 @@ import {
   LAYOUTS,
   type LayoutId,
   MAX_RETAKES,
+  SHUTTER_MODES,
+  type ShutterMode,
 } from "./options";
 
 /** Everything the person picks before the flash. Shapes follow `Session.settings` in docs/API_CONTRACT.md. */
 export interface BoothSettings {
   booth: BoothId | null;
   frameColor: FrameColor;
+  /** Premium: the frame picked in the Frame Collection (decides layout, poses and look). */
+  frameId: string | null;
   filter: FilterId;
   filterIntensity: number;
+  /** Glow (beauty) strength 0–100 on top of the filter; 0 = off (owner request, 12 Dec 2026). */
+  glow: number;
   layout: LayoutId;
   caption: string;
   email: string;
   countdown: Countdown;
   shutterSound: boolean;
+  shutterMode: ShutterMode;
 }
 
 export const DEFAULT_SETTINGS: BoothSettings = {
   booth: null,
   frameColor: "curtain-red",
+  frameId: null,
   filter: "warm",
   filterIntensity: 100, // N1
+  glow: 0,
   layout: "1x4",
   caption: "",
   email: "",
   countdown: 3,
   shutterSound: true,
+  shutterMode: "manual",
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -54,16 +64,20 @@ export function sanitizeSettings(raw: unknown): BoothSettings {
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value as T) ? (value as T) : fallback;
   const intensity = Number(r.filterIntensity);
+  const glow = Number(r.glow);
   return {
     booth: pick<BoothId | null>(r.booth, [null, ...BOOTHS.map((b) => b.id)], DEFAULT_SETTINGS.booth),
     frameColor: pick(r.frameColor, FRAME_COLORS.map((c) => c.id), DEFAULT_SETTINGS.frameColor),
+    frameId: typeof r.frameId === "string" && /^[a-z0-9-]{1,64}$/.test(r.frameId) ? r.frameId : null,
     filter: pick(r.filter, FILTER_IDS, DEFAULT_SETTINGS.filter),
     filterIntensity: Number.isFinite(intensity) ? Math.round(Math.min(100, Math.max(0, intensity))) : 100,
+    glow: Number.isFinite(glow) ? Math.round(Math.min(100, Math.max(0, glow))) : 0,
     layout: pick(r.layout, LAYOUTS.map((l) => l.id), DEFAULT_SETTINGS.layout),
     caption: typeof r.caption === "string" ? clampCaption(r.caption) : "",
     email: typeof r.email === "string" ? r.email.slice(0, 254) : "",
     countdown: pick(r.countdown, COUNTDOWNS, DEFAULT_SETTINGS.countdown),
     shutterSound: typeof r.shutterSound === "boolean" ? r.shutterSound : true,
+    shutterMode: pick(r.shutterMode, SHUTTER_MODES.map((m) => m.id), DEFAULT_SETTINGS.shutterMode),
   };
 }
 

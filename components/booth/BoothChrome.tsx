@@ -136,7 +136,8 @@ export function FooterBar({
       <div className="flex items-center justify-between gap-4 lg:contents">
         {step ? <StepTracker step={step} /> : <span className="hidden lg:block lg:w-[398px]" />}
       </div>
-      <div className="flex flex-col gap-0.5" aria-live="polite">
+      {/* flex-1: the summary keeps one spot whatever its length or the button's (owner, 7 Dec 2026). */}
+      <div className="flex min-w-0 flex-col gap-0.5 lg:flex-1 lg:pl-12" aria-live="polite">
         <p className="font-mono text-[10px] tracking-[0.14em] text-muted">{summaryLabel}</p>
         <AnimatePresence mode="wait" initial={false}>
           <motion.p
@@ -151,12 +152,17 @@ export function FooterBar({
           </motion.p>
         </AnimatePresence>
       </div>
-      <div className="flex flex-col gap-2 lg:items-end">
+      <div className="relative flex flex-col gap-2 lg:items-end">
         <div className="flex gap-3 md:gap-4 [&>*:last-child]:flex-1 lg:[&>*:last-child]:flex-none">
           {back && <ActionButton action={back} kind="secondary" />}
           <ActionButton action={next} kind="primary" />
         </div>
-        {note && <p className="font-mono text-[11px] text-curtain-red lg:text-right">{note}</p>}
+        {/* Desktop: hangs below the buttons so it does not push the row's centre. */}
+        {note && (
+          <p className="font-mono text-[11px] text-curtain-red lg:absolute lg:top-full lg:right-0 lg:mt-2 lg:whitespace-nowrap lg:text-right">
+            {note}
+          </p>
+        )}
       </div>
     </div>
   );

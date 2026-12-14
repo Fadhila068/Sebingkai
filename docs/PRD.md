@@ -40,7 +40,7 @@ Step 01 menampilkan **5 booth**:
 | Free | FREE | Strip klasik: 6 warna frame, layout 1×4 / 2×2 / Wide 1×3, 8 filter, caption |
 | Premium | PRO | Galeri frame eksklusif (dikelola admin); frame menentukan layout, jumlah pose, dan caption; resolusi HD |
 | Frame | FREE | **Hanya untuk melihat**: Frame Library → Frame Detail (zoom) → kembali |
-| Together | NEW | Dua perangkat, satu strip. Host memilih Free atau Premium |
+| Together | NEW | Dua perangkat, satu strip. Host wajib menggunakan Premium (Rp15.000); tamu gratis |
 | Filter | FREE | Filter Lab: coba 8 filter di kamera live; pilihan dibawa ke booth |
 
 | Fitur | Free | Premium |
@@ -53,7 +53,7 @@ Step 01 menampilkan **5 booth**:
 | Watermark | Tidak ada | Tidak ada |
 | Filter | 8 filter + intensitas | 8 filter + intensitas |
 | Retake | Maks. 3 kali per pose | Maks. 3 kali per pose |
-| Together | Ya | Ya (host membayar, tamu gratis) |
+| Together | Tidak (wajib Premium) | Ya (host membayar Rp15.000, tamu gratis) |
 | Email hasil | Ya | Ya |
 
 ## 5. Alur pengguna (5 lane di Figma)
@@ -64,7 +64,7 @@ Langkah utama: **01 Choose → 02 Customize → 03 Enter → 04 Capture → 05 K
 - **Lane B · Premium:** Pick Premium → Customize Premium (+ email) → klik "NEXT: ENTER BOOTH" → **pop-up QRIS** → setelah pembayaran tervalidasi lanjut ke Enter → Capture → Keep.
 - **Lane C · Frame:** Pick Frame → Frame Library → tap frame → Frame Detail (zoom) → kembali ke Library. Tidak masuk ke Customize.
 - **Lane D · Together:**
-  - Persiapan: Pick Together → pilih Free/Premium → Customize host (+ email host) → QRIS (Premium) → Invite (link, QR, kode) → tamu membuka link/QR atau mengetik kode di `/join`, mengisi nama, lalu bergabung.
+  - Persiapan: Pick Together → Customize Premium (+ email host) → QRIS (wajib bayar Rp15.000) → Invite (link, QR, kode) → tamu membuka link/QR atau mengetik kode di `/join`, mengisi nama, lalu bergabung gratis.
   - Sesi: menunggu tamu → keduanya siap → Capture bersama (countdown sinkron) → Keep host (dikirim ke email) dan Keep tamu (unduh/share, tanpa email).
 - **Lane E · Filter:** Pick Filter → Filter Lab (kamera live, 8 filter, intensitas, hold-to-compare) → "Use … in my booth" kembali ke Step 01 dengan filter sudah terpilih.
 

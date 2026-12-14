@@ -6,6 +6,8 @@ import { useReducedMotion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { gsap, useGSAP } from "@/components/motion/gsap";
 import type { WallItem } from "@/lib/api/types";
+import { isSampleItem, wallLabel } from "@/lib/wall/source";
+import { WallImage } from "./WallImage";
 
 /** Design size of the booth illustration (Figma "Photobooth / Hero" 3:31). */
 const W = 380;
@@ -197,27 +199,42 @@ export function BoothIllustration({ screenItem, onPrinted }: Props) {
   );
 }
 
+/** Samples are single photos repeated in three frames; a real strip is shown whole (phase 5). */
 function MiniStrip({ item, className = "" }: { item: WallItem; className?: string }) {
+  const sample = isSampleItem(item);
   return (
     <div className={`flex flex-col gap-1 bg-cream p-2 pb-1 shadow-[0_2px_6px_rgb(0_0_0/0.35)] ${className}`} style={{ width: 88, height: 146 }}>
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="relative shrink-0 overflow-hidden" style={{ width: 72, height: 38 }}>
-          <Image src={item.imageUrl} alt="" fill sizes="72px" className="object-cover" />
+      {sample ? (
+        [0, 1, 2].map((i) => (
+          <div key={i} className="relative shrink-0 overflow-hidden" style={{ width: 72, height: 38 }}>
+            <Image src={item.imageUrl} alt="" fill sizes="72px" className="object-cover" />
+          </div>
+        ))
+      ) : (
+        <div className="relative shrink-0" style={{ width: 72, height: 122 }}>
+          <WallImage item={item} sizes="72px" />
         </div>
-      ))}
-      <p className="truncate text-center font-hand text-[13px] leading-none font-bold text-ink">{item.caption}</p>
+      )}
+      <p className="truncate text-center font-hand text-[13px] leading-none font-bold text-ink">{wallLabel(item)}</p>
     </div>
   );
 }
 
 function PrintedStrip({ item }: { item: WallItem }) {
+  const sample = isSampleItem(item);
   return (
     <div className="flex flex-col gap-1 bg-cream p-1 shadow-[0_3px_6px_rgb(0_0_0/0.3)]" style={{ width: 40, height: 66 }}>
-      {[0, 1, 2].map((i) => (
-        <div key={i} data-develop className="relative shrink-0 overflow-hidden" style={{ width: 32, height: 16 }}>
-          <Image src={item.imageUrl} alt="" fill sizes="32px" className="object-cover" />
+      {sample ? (
+        [0, 1, 2].map((i) => (
+          <div key={i} data-develop className="relative shrink-0 overflow-hidden" style={{ width: 32, height: 16 }}>
+            <Image src={item.imageUrl} alt="" fill sizes="32px" className="object-cover" />
+          </div>
+        ))
+      ) : (
+        <div data-develop className="relative shrink-0" style={{ width: 32, height: 58 }}>
+          <WallImage item={item} sizes="32px" />
         </div>
-      ))}
+      )}
     </div>
   );
 }

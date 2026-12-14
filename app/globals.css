@@ -206,3 +206,105 @@ body {
     opacity: 0;
   }
 }
+
+/* Step 01 card art (BoothArt.tsx). At rest every part sits on its final pose; the motion
+   runs only while the svg has [data-play]. Keyframes start and end on the rest pose, so a
+   cycle can stop cleanly. Cycle lengths match ART_CYCLE_MS. */
+.booth-art .ba-fb {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.booth-art .ba-theme-2,
+.booth-art .ba-theme-3 {
+  opacity: 0;
+}
+.booth-art .ba-frame-strip {
+  transform: rotate(-3deg);
+}
+.booth-art .ba-spark {
+  transform: scale(0);
+}
+
+/* Free: the strip slips away, the booth flashes, a fresh strip prints up out of the slot. */
+@keyframes ba-free-strip {
+  0% { opacity: 1; transform: none; }
+  10% { opacity: 0; transform: none; }
+  11% { opacity: 0; transform: translateY(118px); }
+  12%, 26% { opacity: 1; transform: translateY(118px); }
+  60%, 100% { opacity: 1; transform: none; }
+}
+@keyframes ba-free-flash {
+  0%, 14% { opacity: 0; }
+  18% { opacity: 0.85; }
+  32%, 100% { opacity: 0; }
+}
+.booth-art[data-play] .ba-free-strip { animation: ba-free-strip 4s var(--ease-out) infinite; }
+.booth-art[data-play] .ba-free-flash { animation: ba-free-flash 4s linear infinite; }
+
+/* Premium: the film rolls one pattern length, a gold glint sweeps, sparkles twinkle. */
+@keyframes ba-prem-film { to { transform: translateY(-104px); } }
+@keyframes ba-prem-glint {
+  0%, 25% { opacity: 1; transform: none; }
+  65% { opacity: 1; transform: translateX(170px); }
+  66%, 100% { opacity: 0; transform: translateX(170px); }
+}
+@keyframes ba-spark {
+  0%, 100% { transform: scale(0) rotate(0); }
+  15% { transform: scale(1.1) rotate(45deg); }
+  30% { transform: scale(0) rotate(90deg); }
+}
+.booth-art[data-play] .ba-prem-film { animation: ba-prem-film 4s linear infinite; }
+.booth-art[data-play] .ba-prem-glint { animation: ba-prem-glint 4s ease-in-out infinite; }
+.booth-art[data-play] .ba-spark { animation: ba-spark 2s ease-in-out infinite; }
+
+/* Frame: the border cycles birthday → Lebaran → prom while the strip sways. */
+@keyframes ba-theme-1 { 0%, 28% { opacity: 1; } 34%, 94% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes ba-theme-2 { 0%, 28% { opacity: 0; } 34%, 61% { opacity: 1; } 67%, 100% { opacity: 0; } }
+@keyframes ba-theme-3 { 0%, 61% { opacity: 0; } 67%, 94% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ba-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: translateY(-4px) rotate(3deg); }
+}
+.booth-art[data-play] .ba-theme-1 { animation: ba-theme-1 6s infinite; }
+.booth-art[data-play] .ba-theme-2 { animation: ba-theme-2 6s infinite; }
+.booth-art[data-play] .ba-theme-3 { animation: ba-theme-3 6s infinite; }
+.booth-art[data-play] .ba-frame-strip { animation: ba-sway 3s ease-in-out infinite; }
+
+/* Together: the halves part, slide back in from both sides and the heart pops. */
+@keyframes ba-tog-left {
+  0% { opacity: 1; transform: none; }
+  10% { opacity: 0; transform: none; }
+  11% { opacity: 0; transform: translateX(-70px); }
+  45%, 100% { opacity: 1; transform: none; }
+}
+@keyframes ba-tog-right {
+  0% { opacity: 1; transform: none; }
+  10% { opacity: 0; transform: none; }
+  11% { opacity: 0; transform: translateX(70px); }
+  45%, 100% { opacity: 1; transform: none; }
+}
+@keyframes ba-tog-heart {
+  0% { transform: none; }
+  8%, 45% { transform: scale(0); }
+  53% { transform: scale(1.35); }
+  60% { transform: none; }
+  70% { transform: scale(1.2); }
+  78%, 100% { transform: none; }
+}
+.booth-art[data-play] .ba-tog-left { animation: ba-tog-left 4s var(--ease-out) infinite; }
+.booth-art[data-play] .ba-tog-right { animation: ba-tog-right 4s var(--ease-out) infinite; }
+.booth-art[data-play] .ba-tog-heart { animation: ba-tog-heart 4s ease-in-out infinite; }
+
+/* Filter: B&W, Film and Sepia lift in turn. */
+@keyframes ba-look-1 { 0%, 3% { transform: none; } 10%, 26% { transform: translateY(-9px) scale(1.1); } 33%, 100% { transform: none; } }
+@keyframes ba-look-2 { 0%, 36% { transform: none; } 43%, 59% { transform: translateY(-9px) scale(1.1); } 66%, 100% { transform: none; } }
+@keyframes ba-look-3 { 0%, 69% { transform: none; } 76%, 92% { transform: translateY(-9px) scale(1.1); } 99%, 100% { transform: none; } }
+.booth-art[data-play] .ba-look-1 { animation: ba-look-1 6s var(--ease-out) infinite; }
+.booth-art[data-play] .ba-look-2 { animation: ba-look-2 6s var(--ease-out) infinite; }
+.booth-art[data-play] .ba-look-3 { animation: ba-look-3 6s var(--ease-out) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .booth-art * {
+    animation: none !important;
+  }
+}

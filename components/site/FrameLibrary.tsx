@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { motion } from "motion/react";
 import { useState } from "react";
-import { FRAMES, filterFrames, type CatalogFrame, type FrameFilter, type FrameGroup } from "@/lib/frames/catalog";
+import { filterFrames, type CatalogFrame, type FrameFilter, type FrameGroup } from "@/lib/frames/catalog";
 import { MiniFrameStrip } from "./FrameStrip";
+import { useLibrary } from "./useLibrary";
 
-const CHIPS: { id: FrameFilter; label: string; count?: number }[] = [
-  { id: "all", label: "All", count: FRAMES.length },
-  { id: "premium", label: "Premium", count: filterFrames("premium").length },
-  { id: "free", label: "Free", count: filterFrames("free").length },
+const CHIPS: { id: FrameFilter; label: string; counted?: boolean }[] = [
+  { id: "all", label: "All", counted: true },
+  { id: "premium", label: "Premium", counted: true },
+  { id: "free", label: "Free", counted: true },
   { id: "seasonal", label: "Seasonal" },
   { id: "celebration", label: "Celebration" },
   { id: "classic", label: "Classic" },
@@ -23,7 +24,9 @@ const GROUPS: { id: FrameGroup; title: string; by: string }[] = [
 /** Frame Library (Figma C2 35:4): filter chips + Premium and Free groups. Browsing only (K17). */
 export function FrameLibrary() {
   const [filter, setFilter] = useState<FrameFilter>("all");
-  const shown = filterFrames(filter);
+  // Published frames from the admin panel replace the static Premium list once loaded.
+  const { frames: all } = useLibrary();
+  const shown = filterFrames(filter, all);
 
   return (
     <>
@@ -39,7 +42,7 @@ export function FrameLibrary() {
                 className="flex items-center gap-1.5 rounded-full border-[1.5px] border-(--color-dashed) bg-cream px-3.5 py-2 text-[13px] font-semibold transition-colors duration-200 hover:bg-paper aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-on-dark"
               >
                 {chip.label}
-                {chip.count != null && <span className="font-mono text-xs font-normal opacity-60">{chip.count}</span>}
+                {chip.counted && <span className="font-mono text-xs font-normal opacity-60">{filterFrames(chip.id, all).length}</span>}
               </button>
             </span>
           ))}

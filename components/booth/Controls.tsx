@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore, useId } from "react";
 import { FILTERS, FRAME_COLORS, type FrameColor } from "@/lib/booth/options";
 import { stripDate } from "@/lib/booth/session";
 import type { FilterId } from "@/lib/filters/matrix";
@@ -81,16 +81,18 @@ export function IntensitySlider({
   onChange,
   tone = "light",
   disabled,
+  label = "INTENSITY",
 }: {
   value: number;
   onChange: (v: number) => void;
   tone?: "light" | "dark";
   disabled?: boolean;
+  label?: string;
 }) {
   const dark = tone === "dark";
   return (
     <label className={`flex items-center gap-3 ${disabled ? "opacity-40" : ""}`}>
-      <span className={`font-mono text-[10px] tracking-[0.14em] ${dark ? "text-on-dark/70" : "text-muted"}`}>INTENSITY</span>
+      <span className={`font-mono text-[10px] tracking-[0.14em] ${dark ? "text-on-dark/70" : "text-muted"}`}>{label}</span>
       <input
         type="range"
         min={0}
@@ -146,21 +148,67 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   return (
     <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
       {label}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative h-6 w-11 shrink-0 rounded-full border-[1.5px] transition-colors duration-200 ${focusRing} ${
-          checked ? "border-curtain-deep bg-curtain-red" : "border-line bg-paper-deep"
-        }`}
-      >
-        <span
-          className={`absolute top-1/2 left-0.5 size-[18px] -translate-y-1/2 rounded-full bg-cream shadow transition-transform duration-200 ease-[var(--ease-out)] ${
-            checked ? "translate-x-[19px]" : ""
-          }`}
-        />
-      </button>
+      <Switch checked={checked} onChange={onChange} />
     </label>
+  );
+}
+
+/** The on/off switch of Toggle rows (Figma Toggle Row). Labelled by its row. */
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  ...aria
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  "aria-labelledby"?: string;
+  "aria-describedby"?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative h-6 w-11 shrink-0 rounded-full border-[1.5px] transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing} ${
+        checked ? "border-curtain-deep bg-curtain-red" : "border-line bg-paper-deep"
+      }`}
+      {...aria}
+    >
+      <span
+        className={`absolute top-1/2 left-0.5 size-[18px] -translate-y-1/2 rounded-full bg-cream shadow transition-transform duration-200 ease-[var(--ease-out)] ${
+          checked ? "translate-x-[19px]" : ""
+        }`}
+      />
+    </button>
+  );
+}
+
+/** Strength a fresh Glow starts at. */
+export const GLOW_DEFAULT = 50;
+
+/**
+ * Glow (beauty) on/off + strength (owner request, 12 Dec 2026; derived control in the
+ * style of the filter intensity). Brighter, softer skin on top of any filter.
+ */
+export function GlowControl({ value, onChange, tone = "light" }: { value: number; onChange: (v: number) => void; tone?: "light" | "dark" }) {
+  const id = useId();
+  const dark = tone === "dark";
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p id={id} className={`text-sm font-medium ${dark ? "text-on-dark" : ""}`}>
+            Glow <span aria-hidden>✨</span>
+          </p>
+          <p className={`text-xs ${dark ? "text-on-dark/60" : "text-muted"}`}>Brighter, softer skin, on top of any filter.</p>
+        </div>
+        <Switch checked={value > 0} onChange={(on) => onChange(on ? GLOW_DEFAULT : 0)} aria-labelledby={id} />
+      </div>
+      {value > 0 && <IntensitySlider value={value} onChange={(v) => onChange(Math.max(5, v))} tone={tone} label="STRENGTH" />}
+    </div>
   );
 }

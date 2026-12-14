@@ -93,3 +93,30 @@ export function applyMatrix(data: Uint8ClampedArray, m: Matrix): void {
 
 /** `values` attribute for `<feColorMatrix type="matrix">`. */
 export const toSvgValues = (m: Matrix) => m.map((v) => +v.toFixed(4)).join(" ");
+
+/* ---------- Glow (owner request, 12 Dec 2026) ---------- */
+
+/**
+ * "Glow": the beauty look of phone cameras. Brighter, slightly warm and less
+ * contrasty skin, plus a soft-focus layer that smooths skin (see `glowSoften`).
+ * Works on top of any filter. `glow` 0–100; 0 = off.
+ */
+export function glowMatrix(glow: number): Matrix {
+  const k = Math.min(100, Math.max(0, glow)) / 100;
+  if (k === 0) return IDENTITY;
+  return chain(tint(0.035 * k, 0.02 * k, 0.012 * k), brightness(1 + 0.1 * k), contrast(1 - 0.12 * k), saturate(1 - 0.06 * k));
+}
+
+/** The whole look of a photo: the filter first, then the glow. */
+export function lookMatrix(filter: FilterId, intensity: number, glow = 0): Matrix {
+  return multiply(glowMatrix(glow), filterMatrix(filter, intensity));
+}
+
+/**
+ * Soft focus of the glow: a blurred copy laid over the photo at `opacity`, blur
+ * `radius` relative to the photo width (so preview and print match).
+ */
+export function glowSoften(glow: number): { opacity: number; radius: number } {
+  const k = Math.min(100, Math.max(0, glow)) / 100;
+  return { opacity: 0.4 * k, radius: 0.012 };
+}

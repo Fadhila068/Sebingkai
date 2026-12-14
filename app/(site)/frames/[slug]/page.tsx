@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { FrameLightbox } from "@/components/site/FrameLightbox";
 import { FramesView } from "@/components/site/FramesView";
-import { FRAMES, frameBySlug, frameNeighbours } from "@/lib/frames/catalog";
+import { LiveFrameLightbox } from "@/components/site/LiveFrameLightbox";
+import { FRAMES, frameBySlug } from "@/lib/frames/catalog";
 
 type Params = PageProps<"/frames/[slug]">["params"];
 
@@ -30,10 +29,8 @@ export default function FrameDetailPage(props: PageProps<"/frames/[slug]">) {
   );
 }
 
+/** Launch frames open from the catalog at once; frames added in the admin panel load from `GET /frames`. */
 async function Lightbox({ params }: { params: Params }) {
   const { slug } = await params;
-  const frame = frameBySlug(slug);
-  const nav = frameNeighbours(slug);
-  if (!frame || !nav) notFound();
-  return <FrameLightbox key={frame.slug} frame={frame} {...nav} />;
+  return <LiveFrameLightbox slug={slug} initial={frameBySlug(slug)} />;
 }

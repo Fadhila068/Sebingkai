@@ -148,7 +148,7 @@ export function FrameLightbox({ frame, index, total, prev, next }: Props) {
           </div>
           <dl className="overflow-hidden rounded-md border-[1.5px] border-line">
             {[
-              ["LAYOUT", "4 poses · 2×6 in strip"],
+              ["LAYOUT", `${frame.poses ?? 4} poses · 2×6 in strip`],
               ["DETAILS", frame.details],
               ["AVAILABLE ON", premium ? PREMIUM_NOTE : "Every booth · Free"],
             ].map(([term, value], i) => (

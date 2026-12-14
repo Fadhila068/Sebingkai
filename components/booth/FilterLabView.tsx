@@ -11,7 +11,7 @@ import { Eyebrow } from "@/components/ui/Button";
 import { FooterBar, StageTop } from "./BoothChrome";
 import { BoothInterior } from "./BoothInterior";
 import { CameraError } from "./CameraError";
-import { IntensitySlider } from "./Controls";
+import { GlowControl, IntensitySlider } from "./Controls";
 import { CompareIcon, SmileIcon } from "./icons";
 import { PLACEHOLDER_PHOTO, useFilterCss } from "./StripPreview";
 
@@ -41,13 +41,15 @@ export function FilterLabView() {
   const router = useRouter();
   const { settings } = useBooth();
   const [draft, setDraft] = useState<{ filter: FilterId; intensity: number } | null>(null);
+  const [glowDraft, setGlow] = useState<number | null>(null);
   const filter = draft?.filter ?? settings.filter;
   const intensity = draft?.intensity ?? settings.filterIntensity;
+  const glow = glowDraft ?? settings.glow;
   const [comparing, setComparing] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const camera = useCamera(videoRef);
   const ready = camera.status === "ready";
-  const { css, defs } = useFilterCss(filter, intensity);
+  const { css, defs } = useFilterCss(filter, intensity, glow);
   const option = filterOption(filter);
 
   const hold = (on: boolean) => () => setComparing(on);
@@ -154,11 +156,12 @@ export function FilterLabView() {
             </p>
             <p className="mt-1.5 text-[13px] leading-5 text-muted">{option.about} Your pick carries over to the booth.</p>
           </div>
+          <GlowControl value={glow} onChange={setGlow} />
         </aside>
       </div>
       <FooterBar
         summaryLabel="NOW TRYING"
-        summary={filter === "original" ? "Original · no filter" : `${option.label} · ${intensity}% intensity`}
+        summary={`${filter === "original" ? "Original · no filter" : `${option.label} · ${intensity}% intensity`}${glow ? " · Glow" : ""}`}
         back={{ label: "←  Home", href: "/" }}
         next={{
           label: (
@@ -167,7 +170,7 @@ export function FilterLabView() {
             </>
           ),
           onClick: () => {
-            updateSettings({ filter, filterIntensity: intensity, booth: "free" });
+            updateSettings({ filter, filterIntensity: intensity, glow, booth: "free" });
             router.push("/booth");
           },
         }}

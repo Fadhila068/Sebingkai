@@ -1,8 +1,9 @@
 /**
- * Journey character: a vintage camera on wheels (IMPLEMENTATION_PLAN.md K25).
- * Not in Figma; design approved by the owner on 30 Nov 2026.
+ * Journey character: a vintage camera (IMPLEMENTATION_PLAN.md K25).
+ * Not in Figma; design approved by the owner on 30 Nov 2026; wheels removed at
+ * the owner's request on 7 Dec 2026.
  *
- * Separate parts so GSAP can animate them: [data-body] bounces, [data-wheel] spins,
+ * Separate parts so GSAP can animate them: [data-body] bounces,
  * [data-pupil] looks left/right, [data-flash-glow] blinks once at step 04.
  * Token colors only.
  *
@@ -103,19 +104,6 @@ export function CameraCharacter({ pose = 0, className = "", title }: { pose?: Ca
         )}
       </g>
 
-      {/* Wheels */}
-      {[34, 86].map((cx) => (
-        <g key={cx} data-wheel style={{ transformBox: "fill-box", transformOrigin: "center" }}>
-          <circle cx={cx} cy="94" r="13" fill="var(--color-ink)" />
-          <circle cx={cx} cy="94" r="9" fill="var(--color-silver-deep)" />
-          <path
-            d={`M${cx - 9} 94 H${cx + 9} M${cx} 85 V103 M${cx - 6.4} 87.6 L${cx + 6.4} 100.4 M${cx + 6.4} 87.6 L${cx - 6.4} 100.4`}
-            stroke="var(--color-chrome-light)"
-            strokeWidth="1.5"
-          />
-          <circle cx={cx} cy="94" r="3" fill="var(--color-curtain-red)" />
-        </g>
-      ))}
     </svg>
   );
 }

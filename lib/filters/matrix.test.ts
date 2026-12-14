@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyMatrix, FILTER_IDS, FILTER_MATRICES, filterMatrix, IDENTITY, multiply, saturate, toSvgValues } from "./matrix";
+import { applyMatrix, FILTER_IDS, FILTER_MATRICES, filterMatrix, glowMatrix, glowSoften, IDENTITY, lookMatrix, multiply, saturate, toSvgValues } from "./matrix";
 
 const px = (r: number, g: number, b: number) => new Uint8ClampedArray([r, g, b, 255]);
 
@@ -41,5 +41,29 @@ describe("filter matrices", () => {
 
   it("formats SVG values", () => {
     expect(toSvgValues(IDENTITY)).toBe("1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0");
+  });
+});
+
+describe("glow", () => {
+  it("off = the filter alone", () => {
+    expect(glowMatrix(0)).toEqual(IDENTITY);
+    expect(lookMatrix("warm", 100, 0)).toEqual(FILTER_MATRICES.warm);
+    expect(glowSoften(0).opacity).toBe(0);
+  });
+
+  it("brightens and lifts shadows (skin looks brighter, softer)", () => {
+    const skin = px(170, 120, 100);
+    applyMatrix(skin, glowMatrix(100));
+    expect(skin[0]).toBeGreaterThan(170);
+    expect(skin[1]).toBeGreaterThan(120);
+    const shadow = px(30, 30, 30);
+    applyMatrix(shadow, glowMatrix(100));
+    expect(shadow[0]).toBeGreaterThan(30);
+  });
+
+  it("works on top of black & white without bringing colour back", () => {
+    const d = px(200, 40, 90);
+    applyMatrix(d, lookMatrix("bw", 100, 100));
+    expect(Math.abs(d[0] - d[2])).toBeLessThanOrEqual(8);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WallItem } from "@/lib/api/types";
-import { advanceWall, composeWall, initWall } from "./rotation";
+import { advanceWall, composeWall, initWall, mergeApproved } from "./rotation";
 
 const item = (id: string, approvedAt: string): WallItem => ({
   id,
@@ -65,5 +65,28 @@ describe("advanceWall", () => {
 
   it("returns null when there is nothing left to print", () => {
     expect(advanceWall(initWall(samples.slice(0, 3), 3), Date.now())).toBeNull();
+  });
+});
+
+describe("mergeApproved", () => {
+  const item = (id: string): WallItem => ({ id, imageUrl: `/${id}.png`, caption: id, approvedAt: "2026-12-10T00:00:00Z" });
+  const isSample = (i: WallItem) => i.id.startsWith("sample");
+  const state = initWall([item("sample-1"), item("sample-2"), item("sample-3")], 2);
+
+  it("queues new approved strips first, newest first", () => {
+    const next = mergeApproved(state, [item("wall_b"), item("wall_a")], isSample);
+    expect(next.queue.map((i) => i.id)).toEqual(["wall_b", "wall_a", "sample-3"]);
+    expect(next.slots).toBe(state.slots);
+  });
+
+  it("ignores strips already on the wall or queued, and returns the same state when nothing changes", () => {
+    const once = mergeApproved(state, [item("wall_a")], isSample);
+    expect(mergeApproved(once, [item("wall_a")], isSample)).toBe(once);
+    expect(mergeApproved(state, [item("sample-1")], isSample)).toBe(state);
+  });
+
+  it("drops real strips that are no longer approved from the queue", () => {
+    const once = mergeApproved(state, [item("wall_a"), item("wall_b")], isSample);
+    expect(mergeApproved(once, [item("wall_b")], isSample).queue.map((i) => i.id)).toEqual(["wall_b", "sample-3"]);
   });
 });

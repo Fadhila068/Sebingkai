@@ -17,7 +17,7 @@ export default function CharacterPreview() {
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-12">
       <header>
         <p className="font-mono text-xs font-bold tracking-[0.14em] text-curtain-red">DEV PREVIEW · APPROVED</p>
-        <h1 className="font-display text-4xl">Journey character: vintage camera on wheels</h1>
+        <h1 className="font-display text-4xl">Journey character: vintage camera</h1>
       </header>
       <ul className="grid grid-cols-2 gap-6 md:grid-cols-3">
         {poses.map(([pose, label]) => (

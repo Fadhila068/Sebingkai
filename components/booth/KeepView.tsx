@@ -1,58 +1,82 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { primaryButton, primaryDisabled } from "@/components/ui/Button";
-import { filterOption, frameColorOption, layoutOption, POSES } from "@/lib/booth/options";
-import { canRetake, isComplete, retakesLeft } from "@/lib/booth/session";
-import { clearShots, getBooth, retakePose, useBooth } from "@/lib/booth/store";
+import { filterOption } from "@/lib/booth/options";
+import { stripFileName } from "@/lib/booth/files";
+import { getLink } from "@/lib/booth/link";
+import { isComplete } from "@/lib/booth/session";
+import { endSession, retakePose, useBooth } from "@/lib/booth/store";
 import { composeGif, composePdf, composeStrip, downloadBlob, type StripInput, toBlob } from "@/lib/compose/draw";
-import { stripGeometry } from "@/lib/compose/layout";
 import { FooterBar, StageTop, StepHeader, StepSlide } from "./BoothChrome";
 import { useToday } from "./Controls";
 import { DownloadIcon } from "./icons";
+import { EmailStatus } from "./EmailStatus";
+import { PhotoViewer } from "./PhotoViewer";
+import { RetakePicker } from "./RetakePicker";
+import { ShareGroup } from "./ShareGroup";
 import { useFilterCss } from "./StripPreview";
+import { useSessionGuard } from "./useSessionGuard";
+import { useShare } from "./useShare";
+import { useStripDelivery } from "./useStripDelivery";
+import { useBoothLook, useFullArt } from "./useStripDesign";
 
 type Format = "png" | "gif" | "pdf";
 
-/** Step 05 · Keep (Figma 27:905). Share link + Memory Wall toggle arrive in phase 5 (§4.7). */
+/** Step 05 · Keep (Figma 27:905), with the share link + Memory Wall switch (phase 5). */
 export function KeepView() {
   const router = useRouter();
-  const { settings, shots, retakes } = useBooth();
+  useSessionGuard();
+  const { settings, shots, retakes, version, restored } = useBooth();
   const date = useToday();
-  const poses = layoutOption(settings.layout).poses;
+  const look = useBoothLook(settings);
+  const { poses } = look;
+  // Frames with overlay art print with the full-resolution art (null while it loads).
+  const g = useFullArt(look.design, look.frame);
   const complete = isComplete(shots, poses);
-  const g = stripGeometry(settings.layout);
-  const color = frameColorOption(settings.frameColor);
+  // Premium is printed in HD: 1200×3600 (K6).
+  const scale = look.premium ? 2 : 1;
   const filter = filterOption(settings.filter);
-  const { css, defs } = useFilterCss(settings.filter, settings.filterIntensity);
+  const { css, defs } = useFilterCss(settings.filter, settings.filterIntensity, settings.glow);
 
-  const [strip, setStrip] = useState<{ canvas: HTMLCanvasElement; url: string } | null>(null);
+  const [strip, setStrip] = useState<{ canvas: HTMLCanvasElement; url: string; version: number } | null>(null);
   const [gif, setGif] = useState<{ blob: Blob; url: string } | null>(null);
   const [format, setFormat] = useState<Format>("png");
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState(false);
+  /** Photo open in the viewer (owner request, 12 Dec 2026). */
+  const [viewing, setViewing] = useState<number | null>(null);
+  const closeViewer = useCallback(() => setViewing(null), []);
   const closePicker = useCallback(() => setPicker(false), []);
+  const { delivery, retry, resend } = useStripDelivery(
+    // Only the strip composed from the current photos (a retake bumps the version).
+    complete && strip?.version === version ? strip.canvas : null,
+    version,
+  );
+  // The share link is made once the strip is saved on the backend.
+  const saved = ["sending", "sent", "send-failed", "stale"].includes(delivery.phase);
+  const { view: share, retry: retryShare, setWall } = useShare(saved);
 
   useEffect(() => {
-    if (!complete || !date) return;
+    if (!complete || !date || !g) return;
     let cancelled = false;
     let gifUrl: string | null = null;
     const input: StripInput = {
       shots: shots.slice(0, poses).map((s) => s!.canvas),
-      layout: settings.layout,
-      frameColor: settings.frameColor,
+      design: g,
       filter: settings.filter,
       filterIntensity: settings.filterIntensity,
+      glow: settings.glow,
       caption: settings.caption,
       date,
     };
-    composeStrip(input).then((canvas) => {
-      if (!cancelled) setStrip({ canvas, url: canvas.toDataURL("image/png") });
+    composeStrip(input, scale).then((canvas) => {
+      if (!cancelled) setStrip({ canvas, url: canvas.toDataURL("image/png"), version });
     });
-    composeGif(input).then((blob) => {
+    composeGif({ ...input, clips: shots.slice(0, poses).map((s) => s?.clip) }).then((blob) => {
       if (cancelled) return;
       gifUrl = URL.createObjectURL(blob);
       setGif({ blob, url: gifUrl });
@@ -61,30 +85,32 @@ export function KeepView() {
       cancelled = true;
       if (gifUrl) URL.revokeObjectURL(gifUrl);
     };
-  }, [complete, date, shots, poses, settings]);
+  }, [complete, date, shots, poses, settings, version, g, scale]);
 
   async function download() {
     if (!strip) return;
     setBusy(true);
     try {
-      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-      if (format === "png") downloadBlob(await toBlob(strip.canvas), `photobooth-strip-${stamp}.png`);
-      if (format === "gif" && gif) downloadBlob(gif.blob, `photobooth-poses-${stamp}.gif`);
-      if (format === "pdf") downloadBlob(await composePdf(strip.canvas, g.inches), `photobooth-strip-${stamp}.pdf`);
+      // Named after the session number (owner request, 12 Dec 2026).
+      const n = getLink()?.number;
+      if (format === "png") downloadBlob(await toBlob(strip.canvas), stripFileName("strip", n));
+      if (format === "gif" && gif) downloadBlob(gif.blob, stripFileName("live", n));
+      if (format === "pdf") downloadBlob(await composePdf(strip.canvas, g!.inches), stripFileName("print", n));
     } finally {
       setBusy(false);
     }
   }
 
   function startOver() {
-    clearShots();
+    // The next strip is a new session (and a new email).
+    endSession();
     router.push("/booth");
   }
 
   const formats: { id: Format; title: string; sub: string }[] = [
-    { id: "png", title: "Strip", sub: `PNG · ${g.inches.w}×${g.inches.h} in` },
-    { id: "gif", title: "Animated", sub: "GIF · loop" },
-    { id: "pdf", title: "Print-ready", sub: "PDF · 300 dpi" },
+    { id: "png", title: "Strip", sub: `PNG${look.premium ? " HD" : ""} · ${g?.inches.w ?? 2}×${g?.inches.h ?? 6} in` },
+    { id: "gif", title: "Live strip", sub: "GIF · live" },
+    { id: "pdf", title: "Print-ready", sub: `PDF · ${look.premium ? "600" : "300"} dpi` },
   ];
   const buttonLabel = { png: "DOWNLOAD STRIP", gif: "DOWNLOAD GIF", pdf: "DOWNLOAD PDF" }[format];
 
@@ -112,49 +138,68 @@ export function KeepView() {
           <StageTop
             left={complete ? "DEVELOPED" : "NOT DEVELOPED"}
             dot={complete ? "bg-step-sage" : "bg-silver-deep"}
-            right={`${poses} SHOTS · ${g.inches.w}×${g.inches.h} IN · 300 DPI`}
+            right={`${poses} SHOTS · ${g?.inches.w ?? 2}×${g?.inches.h ?? 6} IN · ${look.premium ? "600" : "300"} DPI`}
           />
           {complete ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-8 sm:flex-row sm:gap-12">
-              <div className={`${settings.layout === "2x2" ? "w-[min(260px,62vw)]" : "w-[min(150px,40vw)]"} -rotate-3`}>
+              <figure className="flex flex-col items-center gap-3">
+              <div className={`${!look.premium && settings.layout === "2x2" ? "w-[min(260px,62vw)]" : "w-[min(150px,40vw)]"} -rotate-3`}>
                 {strip ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- local data URL from canvas
-                  <img
-                    src={strip.url}
-                    alt={`Your ${poses}-pose strip in ${color.label}${settings.caption ? `: ${settings.caption}` : ""}`}
-                    className="animate-develop w-full shadow-[0_14px_30px_rgb(0_0_0/0.5)]"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setViewing(0)}
+                    aria-label="See every photo up close"
+                    className="block w-full cursor-zoom-in transition-transform duration-200 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-step-mustard"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local data URL from canvas */}
+                    <img
+                      src={strip.url}
+                      alt={`Your ${poses}-pose strip, ${look.lookLabel}${settings.caption ? `: ${settings.caption}` : ""}`}
+                      className="animate-develop w-full shadow-[0_14px_30px_rgb(0_0_0/0.5)]"
+                    />
+                  </button>
                 ) : (
-                  <div className="aspect-[1/3] w-full animate-pulse bg-on-dark/10" style={{ aspectRatio: `${g.width}/${g.height}` }} />
+                  <div className="aspect-[1/3] w-full animate-pulse bg-on-dark/10" style={{ aspectRatio: g ? `${g.width}/${g.height}` : "1/3" }} />
                 )}
               </div>
-              <figure className="flex flex-col items-center gap-3">
-                <div className="w-[min(240px,64vw)] rotate-3 bg-cream p-3 pb-4 shadow-[0_14px_30px_rgb(0_0_0/0.5)]">
-                  <div className="relative aspect-[4/3] overflow-hidden bg-paper-deep">
-                    {gif ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- local blob URL
-                      <img src={gif.url} alt="Your poses as a looping GIF" className="size-full object-cover" />
-                    ) : (
-                      <div className="size-full animate-pulse" />
-                    )}
-                    <span className="absolute right-2 bottom-2 rounded-xs bg-ink px-1.5 py-0.5 font-mono text-[10px] font-bold text-cream">
-                      GIF
-                    </span>
-                  </div>
-                  <figcaption className="mt-2 font-hand text-xl text-ink">all {poses} poses, looping</figcaption>
-                </div>
-                <p className="text-center font-display text-[15px] leading-5 text-step-mustard italic">
-                  bonus: your poses
+                <figcaption className="text-center font-display text-[15px] leading-5 text-step-mustard italic">
+                  tap to see
                   <br />
-                  as a tiny movie ↑
-                </p>
+                  every photo ↑
+                </figcaption>
               </figure>
+              {/* Live strip GIF: same frame as the strip, every photo moves (owner request, 7 Dec 2026). */}
+              <figure className="flex flex-col items-center gap-3">
+                <div className={`${!look.premium && settings.layout === "2x2" ? "w-[min(260px,62vw)]" : "w-[min(150px,40vw)]"} relative rotate-3`}>
+                  {gif ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- local blob URL
+                    <img src={gif.url} alt={`Your ${poses} poses as a live strip`} className="w-full shadow-[0_14px_30px_rgb(0_0_0/0.5)]" />
+                  ) : (
+                    <div className="w-full animate-pulse bg-on-dark/10" style={{ aspectRatio: g ? `${g.width}/${g.height}` : "1/3" }} />
+                  )}
+                  <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-ink/75 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.12em] text-cream">
+                    <span aria-hidden className="grid size-2.5 place-items-center rounded-full border border-cream">
+                      <span className="size-1 rounded-full bg-cream" />
+                    </span>
+                    LIVE
+                  </span>
+                </div>
+                <figcaption className="text-center font-display text-[15px] leading-5 text-step-mustard italic">
+                  bonus: your strip,
+                  <br />
+                  but alive ↑
+                </figcaption>
+              </figure>
+            </div>
+          ) : !restored ? (
+            <div className="flex flex-1 items-center justify-center" aria-busy="true">
+              <div className="aspect-[1/3] w-[min(150px,40vw)] animate-pulse bg-on-dark/10" />
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-on-dark">
               <p className="font-display text-2xl italic md:text-[28px]">No strip in the dryer yet.</p>
               <p className="max-w-[340px] text-sm text-on-dark/70">
-                Photos stay on this device only until you download them, so a refresh clears them. Step back into the booth to shoot again.
+                We couldn&apos;t find the photos for this strip on this device. Step back into the booth to shoot again.
               </p>
               <Link href="/booth/enter" className={`${primaryButton} mt-2 px-6 py-3 text-sm tracking-[0.12em]`}>
                 ENTER THE BOOTH →
@@ -173,17 +218,18 @@ export function KeepView() {
             <h2 className="mt-1 font-display text-[32px] leading-tight italic md:text-[36px]">Developed &amp; dried.</h2>
           </div>
           <ul className="flex flex-wrap gap-2 text-xs font-medium">
-            <li className="rounded-full bg-paper-deep px-3 py-1.5">Free booth</li>
+            <li className="rounded-full bg-paper-deep px-3 py-1.5">{look.premium ? "Premium booth · HD" : "Free booth"}</li>
             <li className="flex items-center gap-1.5 rounded-full bg-paper-deep px-3 py-1.5">
-              <span aria-hidden className="size-2.5 rounded-full ring-1 ring-line" style={{ background: color.fill }} />
-              {color.label}
+              <span aria-hidden className="size-2.5 rounded-full ring-1 ring-line" style={{ background: g?.fill }} />
+              {look.lookLabel}
             </li>
             <li className="flex items-center gap-1.5 rounded-full bg-paper-deep px-3 py-1.5">
               <span aria-hidden className="size-2.5 rounded-full" style={{ background: filter.dot }} />
               {filter.label}
             </li>
-            <li className="rounded-full bg-paper-deep px-3 py-1.5">{layoutOption(settings.layout).grid} strip</li>
+            <li className="rounded-full bg-paper-deep px-3 py-1.5">{look.grid} strip</li>
           </ul>
+          {complete && <EmailStatus email={settings.email} delivery={delivery} onRetry={retry} onResend={resend} />}
           <div className="flex flex-col gap-3">
             <p className="font-mono text-xs font-bold tracking-[0.14em]">DOWNLOAD AS</p>
             <div role="radiogroup" aria-label="Download format" className="grid grid-cols-3 gap-2">
@@ -216,12 +262,18 @@ export function KeepView() {
               {busy ? "PREPARING…" : buttonLabel}
             </button>
           </div>
+          {complete && (
+            <>
+              <hr className="border-line" />
+              <ShareGroup view={share} onRetry={retryShare} onWall={setWall} />
+            </>
+          )}
         </section>
       </div>
       <FooterBar
         step={5}
         summaryLabel="YOUR STRIP"
-        summary={`${poses} poses · ${color.label} · ${filter.label}`}
+        summary={`${poses} poses · ${look.lookLabel} · ${filter.label}`}
         back={{ label: "↺  Retake a pose", onClick: () => setPicker(true), disabled: !complete }}
         next={{
           label: (
@@ -232,6 +284,18 @@ export function KeepView() {
           onClick: startOver,
         }}
       />
+      <AnimatePresence>
+        {viewing !== null && complete && (
+          <PhotoViewer
+            shots={shots.slice(0, poses).map((s) => s!.canvas)}
+            start={viewing}
+            filter={settings.filter}
+            intensity={settings.filterIntensity}
+            glow={settings.glow}
+            onClose={closeViewer}
+          />
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {picker && (
           <RetakePicker
@@ -247,92 +311,5 @@ export function KeepView() {
         )}
       </AnimatePresence>
     </StepSlide>
-  );
-}
-
-function RetakePicker({
-  poses,
-  retakes,
-  filterCss,
-  onPick,
-  onClose,
-}: {
-  poses: number;
-  retakes: number[];
-  filterCss: string;
-  onPick: (pose: number) => void;
-  onClose: () => void;
-}) {
-  const panel = useRef<HTMLDivElement>(null);
-  const shots = getBooth().shots;
-
-  useEffect(() => {
-    panel.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <motion.div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/55 p-3 sm:items-center"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      onClick={onClose}
-    >
-      <motion.div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="retake-title"
-        initial={{ y: 40, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 40, opacity: 0 }}
-        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[560px] rounded-md border-[1.5px] border-ink bg-cream p-5 shadow-[5px_5px_0_var(--color-ink)] md:p-6"
-      >
-        <h2 id="retake-title" className="font-display text-[26px] italic">
-          Retake a pose
-        </h2>
-        <p className="mt-1 text-sm text-muted">Pick the one you&apos;d like to shoot again. Each pose can be retaken 3 times.</p>
-        <ul className={`mt-4 grid gap-3 ${poses === 3 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}>
-          {Array.from({ length: poses }, (_, i) => {
-            const left = retakesLeft(retakes, i);
-            const shot = shots[i];
-            return (
-              <li key={i}>
-                <button
-                  type="button"
-                  disabled={!canRetake(retakes, i)}
-                  onClick={() => onPick(i)}
-                  className="group flex w-full flex-col gap-1.5 rounded-md p-1 text-left focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-45"
-                >
-                  {shot && (
-                    // eslint-disable-next-line @next/next/no-img-element -- local data URL
-                    <img
-                      src={shot.url}
-                      alt=""
-                      className="aspect-[4/3] w-full rounded-xs object-cover transition-transform duration-150 group-enabled:group-hover:-translate-y-0.5"
-                      style={{ filter: filterCss }}
-                    />
-                  )}
-                  <span className="text-[13px] font-medium">
-                    {i + 1} · {POSES[i].prompt}
-                  </span>
-                  <span className={`font-mono text-[10px] ${left ? "text-muted" : "text-curtain-red"}`}>
-                    {left ? `${left} RETAKE${left > 1 ? "S" : ""} LEFT` : "NO RETAKES LEFT"}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <button type="button" onClick={onClose} className="mt-4 text-sm font-medium underline underline-offset-4">
-          Keep it as it is
-        </button>
-      </motion.div>
-    </motion.div>
   );
 }

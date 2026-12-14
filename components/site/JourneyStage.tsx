@@ -51,15 +51,12 @@ function JourneyWorld({ layout, media, className }: { layout: JourneyLayout; med
 
         const q = gsap.utils.selector(stage);
         const route = stage.current!.querySelector<SVGPathElement>("[data-route]")!;
-        const dash = stage.current!.querySelector<SVGPathElement>("[data-dash]")!;
         const traveller = q("[data-traveller]")[0] as HTMLElement;
-        const wheels = q("[data-traveller] [data-wheel]");
         const pupil = q("[data-traveller] [data-pupil]");
         const glow = q("[data-traveller] [data-flash-glow]");
         const total = route.getTotalLength();
         const stops = layout.markers.map((m) => nearestLength(route, m));
         const size = layout.character;
-        const wheelRadius = (13 / 110) * size;
 
         let facing = 1;
         let lastLen = 0;
@@ -81,10 +78,8 @@ function JourneyWorld({ layout, media, className }: { layout: JourneyLayout; med
           const tilt = facing > 0 ? clamp(angle, -MAX_TILT, MAX_TILT) : -clamp(normalize(180 - angle), -MAX_TILT, MAX_TILT);
           gsap.set(traveller, { x: p.x - size / 2, y: p.y - size * 0.86, rotation: tilt, scaleX: facing });
 
-          // Wheels turn with the distance travelled; the dashes slide along.
+          // The road and its dashes stay put: only the camera moves (owner request, 7 Dec 2026).
           const moved = len - lastLen;
-          if (wheels.length) gsap.set(wheels, { rotation: `+=${((moved / wheelRadius) * 180) / Math.PI}` });
-          gsap.set(dash, { strokeDashoffset: -len });
           if (moved !== 0) {
             traveller.dataset.moving = "true";
             clearTimeout(idle);
@@ -305,7 +300,7 @@ function Road({ layout }: { layout: JourneyLayout }) {
       <path data-route d={path} fill="none" stroke="var(--color-ink)" strokeWidth={road.outline} strokeLinecap="round" />
       <path d={path} fill="none" stroke="var(--color-road-edge)" strokeWidth={road.edge} strokeLinecap="round" />
       <path d={path} fill="none" stroke="var(--color-road-asphalt)" strokeWidth={road.asphalt} strokeLinecap="round" />
-      <path data-dash d={path} fill="none" stroke="var(--color-road-dash)" strokeWidth={road.dash} strokeDasharray="14 12" />
+      <path d={path} fill="none" stroke="var(--color-road-dash)" strokeWidth={road.dash} strokeDasharray="14 12" />
     </svg>
   );
 }

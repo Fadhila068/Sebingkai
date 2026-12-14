@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform, type MotionValue } from "motion/react";
-import { useImperativeHandle, useRef, type Ref } from "react";
+import { useCallback, useImperativeHandle, useRef, useState, type Ref } from "react";
+import type { WallItem } from "@/lib/api/types";
 import { DesignScale } from "@/components/motion/DesignScale";
 import type { WallSlot } from "@/lib/wall/rotation";
+import { wallLabel } from "@/lib/wall/source";
 import { Polaroid } from "./Polaroid";
+import { WallLightbox } from "./WallLightbox";
 import { WALL_DESIGN, WALL_SLOT_LAYOUT, WALL_TAPES } from "./wallLayout";
 
 export interface MemoryWallHandle {
@@ -25,6 +28,8 @@ export function MemoryWall({ slots, incomingSlot, ref }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
   const reduce = useReducedMotion();
+  const [open, setOpen] = useState<WallItem | null>(null);
+  const close = useCallback(() => setOpen(null), []);
   const { scrollYProgress } = useScroll({ target: rootRef, offset: ["start end", "end start"] });
 
   useImperativeHandle(ref, () => ({
@@ -32,7 +37,7 @@ export function MemoryWall({ slots, incomingSlot, ref }: Props) {
   }));
 
   const newest = slots.reduce<WallSlot | null>((a, s) => (!a || s.placedAt > a.placedAt ? s : a), null);
-  const featured = newest ? (newest.item.handle ?? newest.item.caption) : "@username";
+  const featured = newest ? wallLabel(newest.item) : "@username";
 
   return (
     <section aria-labelledby="wall-title" ref={rootRef} className="w-full">
@@ -50,7 +55,8 @@ export function MemoryWall({ slots, incomingSlot, ref }: Props) {
             return (
               <li
                 key={i}
-                className="absolute"
+                // Hovered polaroid comes to the front (owner request, 7 Dec 2026).
+                className="absolute hover:!z-20"
                 style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h, zIndex: i === incomingSlot ? 5 : 1 }}
               >
                 <Drift progress={scrollYProgress} depth={reduce ? 0 : pos.depth}>
@@ -59,14 +65,23 @@ export function MemoryWall({ slots, incomingSlot, ref }: Props) {
                       {slot && i !== incomingSlot && (
                         <motion.div
                           key={slot.item.id}
-                          className="absolute inset-0"
-                          style={{ rotate: pos.rotate }}
-                          initial={{ opacity: reduce ? 0 : 1 }}
-                          animate={{ opacity: 1 }}
+                          className="group absolute inset-0"
+                          initial={{ opacity: reduce ? 0 : 1, rotate: pos.rotate }}
+                          animate={{ opacity: 1, rotate: pos.rotate }}
                           exit={{ opacity: 0 }}
-                          transition={{ duration: 0.3 }}
+                          // Hover: the polaroid straightens, lifts and grows a little, like picking it off the wall.
+                          whileHover={reduce ? undefined : { rotate: 0, scale: 1.08, y: -8 }}
+                          transition={{ default: { type: "spring", stiffness: 320, damping: 22 }, opacity: { duration: 0.3 } }}
                         >
-                          <Polaroid item={slot.item} w={pos.w} h={pos.h} captionSize={pos.caption} />
+                          {/* Strips are small on the wall: a tap opens it up close (derived, 10 Dec 2026). */}
+                          <button
+                            type="button"
+                            onClick={() => setOpen(slot.item)}
+                            aria-label={`See the strip by ${wallLabel(slot.item)} up close`}
+                            className="block cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                          >
+                            <Polaroid item={slot.item} w={pos.w} h={pos.h} captionSize={pos.caption} />
+                          </button>
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -96,6 +111,7 @@ export function MemoryWall({ slots, incomingSlot, ref }: Props) {
           Only photos shared with the owner’s consent appear here.
         </p>
       </DesignScale>
+      <WallLightbox item={open} onClose={close} />
     </section>
   );
 }

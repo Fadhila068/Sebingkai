@@ -186,10 +186,23 @@ export const POSES = [
   { prompt: "Your silliest face", short: "silliest face" },
   { prompt: "Look away & laugh", short: "look away & laugh" },
   { prompt: "Heart hands", short: "heart hands" },
+  // 5–6: only for Premium frames with more slots (K11). Derived, not in Figma.
+  { prompt: "Strike a pose", short: "strike a pose" },
+  { prompt: "Wave goodbye", short: "wave goodbye" },
 ];
+
+/** Capture: "manual" waits for TAKE PHOTO before each pose, "auto" runs pose after pose (owner request, 7 Dec 2026). */
+export const SHUTTER_MODES = [
+  { id: "manual", label: "Manual" },
+  { id: "auto", label: "Auto" },
+] as const;
+export type ShutterMode = (typeof SHUTTER_MODES)[number]["id"];
 
 export const COUNTDOWNS = [3, 5, 10] as const;
 export type Countdown = (typeof COUNTDOWNS)[number];
 
 export const CAPTION_MAX = 30;
 export const MAX_RETAKES = 3;
+
+/** Prompt for pose `i` (any frame size). */
+export const posePrompt = (i: number) => POSES[Math.min(i, POSES.length - 1)];

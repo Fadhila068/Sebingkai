@@ -2,15 +2,17 @@
 
 import { animate, useReducedMotion } from "motion/react";
 import { DesignScale } from "@/components/motion/DesignScale";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { WallItem } from "@/lib/api/types";
-import { advanceWall, initWall, oldestSlotIndex, type WallState } from "@/lib/wall/rotation";
-import { WALL_SLOTS } from "@/lib/wall/source";
+import { advanceWall, initWall, mergeApproved, oldestSlotIndex, type WallState } from "@/lib/wall/rotation";
+import { fetchApproved, isSampleItem, WALL_SLOTS } from "@/lib/wall/source";
 import { BoothIllustration } from "./BoothIllustration";
 import { MemoryWall, type MemoryWallHandle } from "./MemoryWall";
 import { Polaroid } from "./Polaroid";
 import { WALL_SLOT_LAYOUT } from "./wallLayout";
+
+const WALL_POLL_MS = 30_000;
 
 interface Flight {
   item: WallItem;
@@ -29,6 +31,22 @@ export function HomeStage({ items, intro, annotation }: { items: WallItem[]; int
   const wallRef = useRef<MemoryWallHandle>(null);
   const flightRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion() ?? false;
+
+  // Approved strips (GET /wall) join the queue, so the booth prints them onto the
+  // wall next (K22). Checked again every 30 s while the page is open.
+  useEffect(() => {
+    let stopped = false;
+    const pull = () =>
+      fetchApproved().then((approved) => {
+        if (!stopped) setWall((state) => mergeApproved(state, approved, isSampleItem));
+      });
+    pull();
+    const t = window.setInterval(pull, WALL_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(t);
+    };
+  }, []);
 
   const commit = useCallback(() => {
     setWall((state) => advanceWall(state, Date.now())?.state ?? state);

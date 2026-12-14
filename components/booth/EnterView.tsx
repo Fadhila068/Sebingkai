@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef } from "react";
-import { COUNTDOWNS, layoutOption } from "@/lib/booth/options";
+import { COUNTDOWNS, SHUTTER_MODES } from "@/lib/booth/options";
 import { updateSettings, useBooth } from "@/lib/booth/store";
 import { classifyLight, LIGHT_COPY, lightBars } from "@/lib/camera/light";
 import { useCamera } from "@/lib/camera/useCamera";
@@ -13,6 +13,8 @@ import { CameraError } from "./CameraError";
 import { Segmented, Toggle } from "./Controls";
 import { CameraIcon, FaceScanIcon, PersonIcon, SunIcon } from "./icons";
 import { useFilterCss } from "./StripPreview";
+import { useSessionGuard } from "./useSessionGuard";
+import { useBoothLook } from "./useStripDesign";
 
 type Check = { title: string; status: string; tone: "ok" | "warn" | "wait" | "guide"; Icon: typeof CameraIcon };
 
@@ -26,14 +28,15 @@ const TONE = {
 /** Step 03 · Enter Booth (Figma 21:378): live camera, light check, countdown and shutter sound. */
 export function EnterView() {
   const router = useRouter();
+  useSessionGuard();
   const { settings } = useBooth();
   const videoRef = useRef<HTMLVideoElement>(null);
   const camera = useCamera(videoRef);
   const ready = camera.status === "ready";
   const luma = useLightCheck(videoRef, ready);
   const light = luma === null ? null : classifyLight(luma);
-  const { css, defs } = useFilterCss(settings.filter, settings.filterIntensity);
-  const poses = layoutOption(settings.layout).poses;
+  const { css, defs } = useFilterCss(settings.filter, settings.filterIntensity, settings.glow);
+  const { poses } = useBoothLook(settings);
 
   const checks: Check[] = [
     {
@@ -139,6 +142,20 @@ export function EnterView() {
               onChange={(countdown) => updateSettings({ countdown })}
               options={COUNTDOWNS.map((c) => ({ value: c, label: `${c}s` }))}
             />
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <p className="font-mono text-xs font-bold tracking-[0.14em]">SHOOTING</p>
+            <Segmented
+              label="Shooting"
+              value={settings.shutterMode}
+              onChange={(shutterMode) => updateSettings({ shutterMode })}
+              options={SHUTTER_MODES.map((m) => ({ value: m.id, label: m.label }))}
+            />
+            <p className="text-xs leading-[18px] text-muted">
+              {settings.shutterMode === "manual"
+                ? "You tap TAKE PHOTO before every pose."
+                : "Poses run one after another, no taps needed."}
+            </p>
           </div>
           <hr className="border-line" />
           <Toggle label="Shutter sound" checked={settings.shutterSound} onChange={(shutterSound) => updateSettings({ shutterSound })} />

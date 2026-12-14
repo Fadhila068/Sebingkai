@@ -1,10 +1,13 @@
 /**
  * Frame Library catalog (Figma C2 35:4 and C3 73:5203). Browsing only (K17).
  *
- * Static for now; phase 3+ reads published frames from `GET /frames` through lib/api.
+ * The static list is the first paint; the Premium group is then replaced by the
+ * published frames from `GET /frames` (admin panel, phase 6) via `libraryFrames`.
  * Only Retro Film has detail copy in Figma. The description/details of the other
  * eleven frames are derived from it and still need the owner's approval.
  */
+
+import type { Frame } from "@/lib/api/types";
 
 export type FrameMotif = "film" | "moon" | "sparkle" | "party" | "heart" | "camera";
 export type FrameGroup = "premium" | "free";
@@ -23,6 +26,10 @@ export interface CatalogFrame {
   details: string;
   /** "film" = sprocket strip (Retro Film); "plain" = color strip with four slots. */
   style: "film" | "plain";
+  /** Number of poses (slots). */
+  poses?: number;
+  /** The published frame from `GET /frames` when it has overlay art (phase 6): drawn from the art. */
+  art?: Frame;
 }
 
 
@@ -130,27 +137,27 @@ export const PREMIUM_NOTE = "Premium · Rp15.000 / session";
 
 export const frameBySlug = (slug: string) => FRAMES.find((f) => f.slug === slug);
 
-export const framesInGroup = (group: FrameGroup) => FRAMES.filter((f) => f.group === group);
+export const framesInGroup = (group: FrameGroup, list: CatalogFrame[] = FRAMES) => list.filter((f) => f.group === group);
 
 export type FrameFilter = "all" | "premium" | "free" | "seasonal" | "celebration" | "classic";
 
-export function filterFrames(filter: FrameFilter): CatalogFrame[] {
+export function filterFrames(filter: FrameFilter, list: CatalogFrame[] = FRAMES): CatalogFrame[] {
   switch (filter) {
     case "all":
-      return FRAMES;
+      return list;
     case "premium":
     case "free":
-      return framesInGroup(filter);
+      return framesInGroup(filter, list);
     default:
-      return FRAMES.filter((f) => f.category === filter);
+      return list.filter((f) => f.category === filter);
   }
 }
 
 /** Neighbours inside the same group, for the detail view's 1 / 6 navigation. */
-export function frameNeighbours(slug: string) {
-  const frame = frameBySlug(slug);
+export function frameNeighbours(slug: string, list: CatalogFrame[] = FRAMES) {
+  const frame = list.find((f) => f.slug === slug);
   if (!frame) return null;
-  const group = framesInGroup(frame.group);
+  const group = framesInGroup(frame.group, list);
   const index = group.findIndex((f) => f.slug === slug);
   return {
     index,
@@ -158,4 +165,41 @@ export function frameNeighbours(slug: string) {
     prev: group[(index - 1 + group.length) % group.length].slug,
     next: group[(index + 1) % group.length].slug,
   };
+}
+
+const BADGE: Record<NonNullable<Frame["tag"]>, CatalogFrame["badge"]> = {
+  "best-seller": "BEST SELLER",
+  new: "NEW",
+};
+
+/**
+ * The library with the published Premium frames from `GET /frames` (in their order),
+ * then the six free colors and the free frames made in the admin panel (12 Dec 2026).
+ * Launch frames keep their catalog look and copy unless the admin gave them art;
+ * frames created in the admin panel are drawn from their art.
+ * `null` (still loading, or the request failed) = the static catalog.
+ */
+export function libraryFrames(published: Frame[] | null): CatalogFrame[] {
+  if (!published) return FRAMES;
+  const toEntry = (f: Frame): CatalogFrame => {
+      const base = frameBySlug(f.id);
+      const free = f.tier === "free";
+      return {
+        slug: f.id,
+        name: f.name,
+        group: free ? "free" : "premium",
+        category: f.category,
+        badge: free ? "FREE" : f.tag ? BADGE[f.tag] : "PRO",
+        color: base?.color ?? "ink",
+        motif: base?.motif ?? "camera",
+        style: base?.style ?? "plain",
+        description: f.description ?? base?.description ?? "",
+        details: base && !f.thumbnailUrl ? base.details : `Frame art · ${f.caption ? "date stamp · caption" : "no caption"}`,
+        poses: f.slots.length,
+        art: f.thumbnailUrl ? f : undefined,
+      };
+  };
+  const premium = published.filter((f) => f.tier === "premium").map(toEntry);
+  const freeFrames = published.filter((f) => f.tier === "free").map(toEntry);
+  return [...premium, ...framesInGroup("free"), ...freeFrames];
 }
