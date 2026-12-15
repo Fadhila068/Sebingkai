@@ -14,6 +14,20 @@ import {
   type ShutterMode,
 } from "./options";
 
+/** Together (phase 7): which booth the pair shares, and the names on the strip. */
+export interface TogetherSettings {
+  tier: "free" | "premium";
+  /** Host's name, under their half of every photo (≤ 20). */
+  hostName: string;
+  /** Who is invited; pre-fills the guest's "Join as" (≤ 20, optional). */
+  partnerName: string;
+  /** Short note on the guest's Join screen (≤ 80, optional). */
+  message: string;
+}
+
+export const TOGETHER_NAME_MAX = 20;
+export const TOGETHER_MESSAGE_MAX = 80;
+
 /** Everything the person picks before the flash. Shapes follow `Session.settings` in docs/API_CONTRACT.md. */
 export interface BoothSettings {
   booth: BoothId | null;
@@ -30,6 +44,7 @@ export interface BoothSettings {
   countdown: Countdown;
   shutterSound: boolean;
   shutterMode: ShutterMode;
+  together: TogetherSettings;
 }
 
 export const DEFAULT_SETTINGS: BoothSettings = {
@@ -45,7 +60,14 @@ export const DEFAULT_SETTINGS: BoothSettings = {
   countdown: 3,
   shutterSound: true,
   shutterMode: "manual",
+  together: { tier: "free", hostName: "", partnerName: "", message: "" },
 };
+
+/** Premium look and payment: the Premium booth, or a Together booth on Premium (host pays, K8). */
+export const isPremium = (s: Pick<BoothSettings, "booth" | "together">) =>
+  s.booth === "premium" || (s.booth === "together" && s.together.tier === "premium");
+
+export const isTogether = (s: Pick<BoothSettings, "booth">) => s.booth === "together";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -78,6 +100,18 @@ export function sanitizeSettings(raw: unknown): BoothSettings {
     countdown: pick(r.countdown, COUNTDOWNS, DEFAULT_SETTINGS.countdown),
     shutterSound: typeof r.shutterSound === "boolean" ? r.shutterSound : true,
     shutterMode: pick(r.shutterMode, SHUTTER_MODES.map((m) => m.id), DEFAULT_SETTINGS.shutterMode),
+    together: sanitizeTogether(r.together),
+  };
+}
+
+function sanitizeTogether(raw: unknown): TogetherSettings {
+  const t = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof TogetherSettings, unknown>>;
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  return {
+    tier: t.tier === "premium" ? "premium" : "free",
+    hostName: text(t.hostName, TOGETHER_NAME_MAX),
+    partnerName: text(t.partnerName, TOGETHER_NAME_MAX),
+    message: text(t.message, TOGETHER_MESSAGE_MAX),
   };
 }
 

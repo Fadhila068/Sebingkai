@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createMockApi } from "@/lib/api/mock";
 import type { Scenario } from "@/lib/api/mock/scenario";
 import { getLink, setLink } from "./link";
-import { checkSession, saveFreeSession, toSessionSettings } from "./remote";
+import { checkSession, saveFreeSession, saveLook, toSessionSettings } from "./remote";
 import { DEFAULT_SETTINGS } from "./session";
 
 const settings = { ...DEFAULT_SETTINGS, booth: "free" as const, email: " nadia@example.com ", caption: "dua kota" };
@@ -69,6 +69,23 @@ describe("saveFreeSession", () => {
     scenario = "rate-limit";
     await expect(saveFreeSession(api, settings)).rejects.toMatchObject({ status: 429 });
     expect(getLink()).toBeNull();
+  });
+});
+
+describe("saveLook", () => {
+  it("saves the filter and Glow picked in Enter on this tab's session", async () => {
+    const { link } = await saveFreeSession(api, settings);
+    expect(await saveLook(api, { ...settings, filter: "bw", filterIntensity: 60, glow: 40 })).toBe(true);
+    const { session } = await api.getSession(link.id, link.token);
+    expect(session.settings).toMatchObject({ filter: "bw", filterIntensity: 60, glow: 40 });
+    expect(session.email).toBe("nadia@example.com");
+  });
+
+  it("never blocks the shoot: no session or an error is just false", async () => {
+    expect(await saveLook(api, settings)).toBe(false);
+    await saveFreeSession(api, settings);
+    scenario = "offline";
+    expect(await saveLook(api, settings)).toBe(false);
   });
 });
 

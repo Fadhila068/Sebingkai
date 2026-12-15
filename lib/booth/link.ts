@@ -10,6 +10,8 @@ export interface SessionLink {
   tier?: "free" | "premium";
   /** Session number for file names; missing on older links. */
   number?: number;
+  /** Missing on links saved before phase 7 (= single). */
+  mode?: "single" | "together";
 }
 
 const KEY = "photobooth.session-link.v1";
@@ -25,6 +27,7 @@ export function getLink(): SessionLink | null {
       token: v.token,
       tier: v.tier === "premium" ? "premium" : "free",
       number: typeof v.number === "number" && v.number > 0 ? v.number : undefined,
+      mode: v.mode === "together" ? "together" : "single",
     };
   } catch {
     return null;

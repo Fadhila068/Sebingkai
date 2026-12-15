@@ -12,6 +12,7 @@ import type {
   PhotoKind,
   Session,
   SessionSettings,
+  RoomInfo,
   ShareState,
   Transaction,
   WallItem,
@@ -84,8 +85,22 @@ interface StoredFrame {
   updatedAt: number;
 }
 
+interface StoredRoom {
+  code: string;
+  sessionId: string;
+  hostName: string;
+  partnerName?: string;
+  message?: string;
+  createdAt: number;
+  expiresAt: number;
+  guestName?: string;
+  guestToken?: string;
+}
+
 interface Db {
   sessions: Record<string, StoredSession>;
+  /** Together rooms by code (shared by every tab of this browser: the two-tab demo). */
+  rooms?: Record<string, StoredRoom>;
   orders?: Record<string, StoredOrder>;
   /** By session id. */
   shares?: Record<string, StoredShare>;
@@ -128,6 +143,11 @@ export const WALL_REJECT_MS = 6000;
 /** Saved strips (and so their share links) live 30 days. */
 export const SHARE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const NAME_MAX = 20;
+export const MESSAGE_MAX = 80;
+/** A Together room stays open at most 30 minutes (N3). */
+export const ROOM_TTL_MS = 30 * 60 * 1000;
+/** Room codes skip look-alikes (0/O, 1/I/L). */
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 /** A plausible (not payable) QRIS payload: EMVCo tags, ID, amount, merchant. */
 function fakeQris(orderId: string, amount: number) {
@@ -213,6 +233,48 @@ export function createMockApi(opts: MockOptions = {}): Api {
     if (s.email.fail) return { status: "failed" };
     return { status: "sent", sentAt: s.email.sentAt ?? new Date(s.email.queuedAt + EMAIL_DELAY_MS).toISOString() };
   }
+
+  /* ----- Together rooms ----- */
+
+  function newCode(db: Db): string {
+    for (;;) {
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+      if (!db.rooms?.[code]) return code;
+    }
+  }
+
+  function roomInfo(db: Db, r: StoredRoom): RoomInfo {
+    const s = db.sessions[r.sessionId]?.session;
+    const expired = now() >= r.expiresAt;
+    const frame = s?.settings.frameId ? framesOf(db).find((f) => f.frame.id === s.settings.frameId)?.frame : undefined;
+    return {
+      code: r.code,
+      hostName: r.hostName,
+      partnerName: r.partnerName,
+      guestName: r.guestName,
+      message: r.message,
+      messageAt: r.message ? new Date(r.createdAt).toISOString() : undefined,
+      tier: s?.tier ?? "free",
+      settings: s?.settings ?? { filter: "warm", filterIntensity: 100, layout: "1x4", countdown: 3, shutterSound: true },
+      frameName: s?.tier === "premium" ? frame?.name : undefined,
+      status: expired ? "expired" : r.guestName ? "full" : "open",
+      seatsLeft: r.guestName || expired ? 0 : 1,
+      expiresAt: new Date(r.expiresAt).toISOString(),
+    };
+  }
+
+  function roomOf(db: Db, code: string): StoredRoom {
+    const r = db.rooms?.[code.trim().toUpperCase()];
+    if (!r) throw new ApiError(404, ERROR_CODES.roomNotFound, "We couldn't find that room. Check the code with the person who invited you.");
+    return r;
+  }
+
+  const cleanName = (v: string | undefined, what: string, required: boolean) => {
+    const name = (v ?? "").trim().replace(/\s+/g, " ");
+    if (required && !name) throw new ApiError(400, ERROR_CODES.validation, `Add ${what}.`);
+    if (name.length > NAME_MAX) throw new ApiError(400, ERROR_CODES.validation, `Names can be up to ${NAME_MAX} characters.`);
+    return name || undefined;
+  };
 
   /** The newest completed strip of a session (a retake uploads a new one). */
   function latestStrip(s: StoredSession): string | null {
@@ -373,7 +435,7 @@ export function createMockApi(opts: MockOptions = {}): Api {
         qrisString: fakeQris(orderId, PREMIUM_PRICE),
         merchantName: "photo/booth studio",
         nmid: "ID1026331870492",
-        itemLabel: `Premium session · ${frame?.name ?? "Premium frame"}`,
+        itemLabel: `${s.session.mode === "together" ? "Premium · Together" : "Premium session"} · ${frame?.name ?? "Premium frame"}`,
         expiresAt: new Date(t + (sc === "qris-expire" ? EXPIRE_DEMO_MS : QRIS_TTL_MS)).toISOString(),
       };
       db.orders ??= {};
@@ -616,6 +678,52 @@ export function createMockApi(opts: MockOptions = {}): Api {
       const overlayUrl = sf?.overlayKey && (await blobUrl(sf.overlayKey));
       if (!overlayUrl) throw new ApiError(404, "OVERLAY_NOT_FOUND", "This frame has no art to download.");
       return { overlayUrl, expiresAt: new Date(now() + 60 * 60 * 1000).toISOString() };
+    },
+
+    async createRoom(id, token, body) {
+      await net();
+      const db = load();
+      const s = authorized(db, id, token);
+      if (s.session.mode !== "together") throw new ApiError(409, "NOT_TOGETHER", "This session isn't a Together booth.");
+      if (s.session.status === "awaiting_payment")
+        throw new ApiError(402, ERROR_CODES.paymentRequired, "This Premium session isn't paid yet.");
+      const hostName = cleanName(body.hostName, "your name", true)!;
+      const partnerName = cleanName(body.partnerName, "their name", false);
+      const message = body.message?.trim().slice(0, MESSAGE_MAX) || undefined;
+      db.rooms ??= {};
+      // Idempotent: the open room of this session, with the latest names.
+      let room = Object.values(db.rooms).find((r) => r.sessionId === id && now() < r.expiresAt);
+      if (room) Object.assign(room, { hostName, partnerName: room.guestName ? room.partnerName : partnerName, message });
+      else {
+        room = { code: newCode(db), sessionId: id, hostName, partnerName, message, createdAt: now(), expiresAt: now() + ROOM_TTL_MS };
+        db.rooms[room.code] = room;
+      }
+      save(db);
+      return { code: room.code, joinUrl: `${origin()}/t/${room.code}`, expiresAt: new Date(room.expiresAt).toISOString() };
+    },
+
+    async getRoom(code) {
+      await net();
+      const db = load();
+      return { room: roomInfo(db, roomOf(db, code)) };
+    },
+
+    async joinRoom(code, guestName) {
+      await net();
+      const db = load();
+      const r = roomOf(db, code);
+      if (now() >= r.expiresAt) throw new ApiError(410, ERROR_CODES.roomExpired, "This room has closed. Ask for a new link.");
+      if (r.guestName) throw new ApiError(409, ERROR_CODES.roomFull, "Someone already took this seat. The booth fits two.");
+      r.guestName = cleanName(guestName, "your name", true);
+      r.guestToken = randomId("gst");
+      save(db);
+      return { guestToken: r.guestToken, room: roomInfo(db, r) };
+    },
+
+    async getIceServers() {
+      await net();
+      // The mock's two tabs share one machine: no relay needed.
+      return { iceServers: [] };
     },
 
     async adminLogin(email, password) {

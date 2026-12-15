@@ -2,8 +2,12 @@ import type {
   AdminFrame,
   AdminFrameBody,
   AdminWallItem,
+  CreateRoomBody,
   CreateSessionBody,
   DateRange,
+  JoinRoomResponse,
+  RoomCreated,
+  RoomInfo,
   CreateSessionResponse,
   EmailStatus,
   Frame,
@@ -74,6 +78,16 @@ export interface Api {
   adminSetWallStatus(id: string, status: "approved" | "rejected"): Promise<{ item: AdminWallItem }>;
   adminListTransactions(range: DateRange): Promise<{ transactions: Transaction[] }>;
   adminExportTransactions(range: DateRange, format: "csv" | "xlsx"): Promise<Blob>;
+
+  /* Together (§6). */
+  /** Host opens the room for this session (idempotent while it is open; Premium only once paid). */
+  createRoom(id: string, token: string, body: CreateRoomBody): Promise<RoomCreated>;
+  /** Join screen + lobby: who is in, what was picked. No auth. Code is case-insensitive. */
+  getRoom(code: string): Promise<{ room: RoomInfo }>;
+  /** Guest takes the seat (name ≤ 20). */
+  joinRoom(code: string, guestName: string): Promise<JoinRoomResponse>;
+  /** STUN/TURN for the video line (`GET /rooms/{code}/turn`, valid ~1 h). */
+  getIceServers(code: string): Promise<{ iceServers: RTCIceServer[] }>;
 }
 
 /** Error codes the UI reacts to. Anything else is shown with its message. */
@@ -90,6 +104,9 @@ export const ERROR_CODES = {
   shareNotFound: "SHARE_NOT_FOUND",
   shareExpired: "SHARE_EXPIRED",
   exportUnavailable: "EXPORT_UNAVAILABLE",
+  roomNotFound: "ROOM_NOT_FOUND",
+  roomFull: "ROOM_FULL",
+  roomExpired: "ROOM_EXPIRED",
 } as const;
 
 export class ApiError extends Error {

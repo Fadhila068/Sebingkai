@@ -60,7 +60,7 @@ export const BOOTHS: BoothOption[] = [
     description: "Two devices, one strip. Made for hearts that live far apart.",
     meta: "2 DEVICES · 1 STRIP",
     picked: "Together · 2 devices",
-    next: { label: "NEXT: CUSTOMIZE", comingSoon: "Together opens soon — try Free for now." },
+    next: { label: "NEXT: FREE OR PREMIUM", href: "/booth/together" },
     tone: "bg-step-blue",
   },
   {

@@ -102,4 +102,9 @@ export const liveApi: Api = {
     }
     return res.blob();
   },
+
+  createRoom: (id, token, body) => request("POST", `/sessions/${enc(id)}/room`, { token, body }),
+  getRoom: (code) => request("GET", `/rooms/${enc(code.toUpperCase())}`),
+  joinRoom: (code, guestName) => request("POST", `/rooms/${enc(code.toUpperCase())}/join`, { body: { guestName } }),
+  getIceServers: (code) => request("GET", `/rooms/${enc(code.toUpperCase())}/turn`),
 };

@@ -101,6 +101,45 @@ export interface StripInput {
   glow?: number;
   caption: string;
   date: string;
+  /**
+   * Together (phase 7b, Figma 73:4524): every slot is split — `shots` on the left (host),
+   * `right` on the right (guest) — with the two names tagged on top, like the preview.
+   */
+  pair?: { right: (HTMLCanvasElement | undefined)[]; names: { host: string; guest: string } };
+}
+
+/** Share of a slot's width between the two halves of a Together photo (= StripPreview's gap-[3%]). */
+export const PAIR_GAP = 0.03;
+
+/** Left and right halves of a Together slot. */
+export function pairHalves(rect: { x: number; y: number; w: number; h: number }) {
+  const gap = rect.w * PAIR_GAP;
+  const w = (rect.w - gap) / 2;
+  return [
+    { x: rect.x, y: rect.y, w, h: rect.h },
+    { x: rect.x + w + gap, y: rect.y, w, h: rect.h },
+  ];
+}
+
+/** A name tag in the corner of a half (MIRA on ink, DIO on cream), sized in base px × scale. */
+function nameTag(ctx: CanvasRenderingContext2D, text: string, half: { x: number; y: number; w: number; h: number }, scale: number, dark: boolean) {
+  const mono = fontFamily("--font-space-mono", "ui-monospace, monospace");
+  const size = 18 * scale;
+  ctx.save();
+  ctx.font = `bold ${size}px ${mono}`;
+  const label = text.toUpperCase();
+  const padX = size * 0.5;
+  const padY = size * 0.18;
+  const w = Math.min(ctx.measureText(label).width + padX * 2, half.w * 0.88);
+  const h = size + padY * 2;
+  const x = half.x + half.w * 0.06;
+  const y = half.y + half.h * 0.06;
+  ctx.fillStyle = resolveColor(dark ? "var(--color-ink)" : "var(--color-cream)");
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = resolveColor(dark ? "var(--color-cream)" : "var(--color-ink)");
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + padX, y + h / 2 + size * 0.05, w - padX * 2);
+  ctx.restore();
 }
 
 /**
@@ -118,7 +157,14 @@ export async function composeStrip(input: StripInput, scale = 1): Promise<HTMLCa
   d.slots.forEach((slot, i) => {
     const shot = input.shots[i];
     const rect = { x: slot.x * scale, y: slot.y * scale, w: slot.w * scale, h: slot.h * scale };
-    if (shot) drawFiltered(ctx, shot, rect, input.filter, input.filterIntensity, input.glow);
+    if (input.pair) {
+      const [left, right] = pairHalves(rect);
+      const other = input.pair.right[i];
+      if (shot) drawFiltered(ctx, shot, left, input.filter, input.filterIntensity, input.glow);
+      if (other) drawFiltered(ctx, other, right, input.filter, input.filterIntensity, input.glow);
+      nameTag(ctx, input.pair.names.host, left, scale, true);
+      nameTag(ctx, input.pair.names.guest, right, scale, false);
+    } else if (shot) drawFiltered(ctx, shot, rect, input.filter, input.filterIntensity, input.glow);
   });
   if (d.overlay) ctx.drawImage(await loadImage(d.overlay), 0, 0, out.width, out.height);
   ctx.scale(scale, scale);
@@ -230,19 +276,21 @@ function loadCanvas(url: string): Promise<HTMLCanvasElement> {
  * from around the flash, forward then back, like an iPhone Live Photo. It rests
  * on the real photos once per loop. Slots without a clip (e.g. older shots) stay still.
  */
-export async function composeGif(input: StripInput & { clips?: (string[] | undefined)[] }): Promise<Blob> {
+export async function composeGif(
+  input: StripInput & { clips?: (string[] | undefined)[]; pairClips?: (string[] | undefined)[] },
+): Promise<Blob> {
   const { GIFEncoder, quantize, applyPalette } = await import("gifenc");
   const { pingPong } = await import("@/lib/camera/clip");
-  const slots = await Promise.all(
-    input.shots.map(async (shot, i) => {
-      const urls = input.clips?.[i];
-      if (!urls?.length) return [shot];
-      const frames = await Promise.all(urls.map((u) => loadCanvas(u).catch(() => null)));
-      const ok = frames.filter((c): c is HTMLCanvasElement => !!c);
-      return ok.length ? ok : [shot];
-    }),
-  );
-  const longest = Math.max(1, ...slots.map((f) => f.length));
+  const framesOf = async (shot: HTMLCanvasElement | undefined, urls: string[] | undefined) => {
+    if (!urls?.length || !shot) return shot ? [shot] : [];
+    const frames = await Promise.all(urls.map((u) => loadCanvas(u).catch(() => null)));
+    const ok = frames.filter((c): c is HTMLCanvasElement => !!c);
+    return ok.length ? ok : [shot];
+  };
+  const slots = await Promise.all(input.shots.map((shot, i) => framesOf(shot, input.clips?.[i])));
+  // Together: the right half plays its own clip.
+  const rights = input.pair ? await Promise.all(input.pair.right.map((shot, i) => framesOf(shot, input.pairClips?.[i]))) : null;
+  const longest = Math.max(1, ...slots.map((f) => f.length), ...(rights ?? []).map((f) => f.length));
   const pick = (frames: HTMLCanvasElement[], t: number) =>
     frames[longest > 1 ? Math.round((t * (frames.length - 1)) / (longest - 1)) : 0];
 
@@ -259,7 +307,9 @@ export async function composeGif(input: StripInput & { clips?: (string[] | undef
     const order = pingPong(longest);
     const delay = liveFrameDelay(order.length);
     for (const t of order) {
-      write(await composeStrip({ ...input, shots: slots.map((f) => pick(f, t)) }, GIF_SCALE), delay);
+      const frame: StripInput = { ...input, shots: slots.map((f) => pick(f, t)) };
+      if (input.pair && rights) frame.pair = { ...input.pair, right: rights.map((f) => (f.length ? pick(f, t) : undefined)) };
+      write(await composeStrip(frame, GIF_SCALE), delay);
     }
   }
   gif.finish();

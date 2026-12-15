@@ -1,5 +1,5 @@
 import { type Api, ApiError, ERROR_CODES } from "@/lib/api";
-import type { Frame, SessionSettings, Tier } from "@/lib/api/types";
+import type { Frame, Mode, SessionSettings, Tier } from "@/lib/api/types";
 import { getLink, type SessionLink, setLink } from "./link";
 import type { BoothSettings } from "./session";
 
@@ -28,10 +28,12 @@ export async function saveSession(
 ): Promise<{ link: SessionLink; created: boolean }> {
   // A free frame (admin panel) keeps the session Free.
   const tier: Tier = frame?.tier === "premium" ? "premium" : "free";
+  // Together sessions are their own kind: never reuse a single one (or the reverse).
+  const mode: Mode = settings.booth === "together" ? "together" : "single";
   const email = settings.email.trim();
   const body = toSessionSettings(settings, frame);
   const link = getLink();
-  if (link && (link.tier ?? "free") === tier) {
+  if (link && (link.tier ?? "free") === tier && (link.mode ?? "single") === mode) {
     try {
       await api.updateSession(link.id, link.token, { settings: body, email });
       return { link, created: false };
@@ -41,16 +43,32 @@ export async function saveSession(
     }
   }
   const { session, sessionToken } = await api.createSession({
-    booth: tier,
+    booth: mode === "together" ? "together" : tier,
     tier,
-    mode: "single",
+    mode,
     settings: body,
     email,
     privacyConsent: true,
   });
-  const next: SessionLink = { id: session.id, token: sessionToken, tier, number: session.number };
+  const next: SessionLink = { id: session.id, token: sessionToken, tier, mode, number: session.number };
   setLink(next);
   return { link: next, created: true };
+}
+
+/**
+ * Called by "START SHOOTING" in Enter, where filter + Glow are picked since 12 Dec 2026:
+ * PATCHes this tab's session with the final look (allowed while `awaiting_payment` or
+ * `active`, Q9). Best effort: the strip is drawn on this device with the chosen look either way.
+ */
+export async function saveLook(api: Api, settings: BoothSettings, frame?: Frame | null): Promise<boolean> {
+  const link = getLink();
+  if (!link) return false;
+  try {
+    await api.updateSession(link.id, link.token, { settings: toSessionSettings(settings, frame) });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Free booth: colors, or a free frame from the admin panel. */

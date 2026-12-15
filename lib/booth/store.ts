@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { clearLink, getLink } from "./link";
+import { clearTogether } from "@/lib/together/link";
+import { closeLive } from "@/lib/together/live";
 import { clearOrder } from "./payment";
 import { clearSessionShots, deleteShot, loadShots, putShot } from "./photoStore";
 import { type BoothSettings, DEFAULT_SETTINGS, sanitizeSettings } from "./session";
@@ -25,6 +27,11 @@ export interface Shot {
 export interface BoothState {
   settings: BoothSettings;
   shots: (Shot | null)[];
+  /**
+   * Together (phase 7b): the other person's photo for each pose, received over the
+   * video line. In memory only; a refresh mid-shoot reshoots poses missing a half.
+   */
+  partners: (Shot | null)[];
   retakes: number[];
   /** Changes whenever the photos change, so Keep knows the strip it uploaded is stale. */
   version: number;
@@ -35,7 +42,7 @@ export interface BoothState {
 const STORAGE_KEY = "photobooth.booth.v1";
 const PROGRESS_KEY = "photobooth.progress.v1";
 const RESTORE_TIMEOUT_MS = 3000;
-const SERVER_STATE: BoothState = { settings: DEFAULT_SETTINGS, shots: [], retakes: [], version: 0, restored: false };
+const SERVER_STATE: BoothState = { settings: DEFAULT_SETTINGS, shots: [], partners: [], retakes: [], version: 0, restored: false };
 
 interface Progress {
   sessionId: string;
@@ -76,7 +83,7 @@ function readProgress(sessionId: string): Progress | null {
 function load(): BoothState {
   const settings = sanitizeSettings(readJson(STORAGE_KEY) ?? undefined);
   queueMicrotask(restoreShots);
-  return { settings, shots: [], retakes: [], version: 0, restored: false };
+  return { settings, shots: [], partners: [], retakes: [], version: 0, restored: false };
 }
 
 function imageToShot(url: string, clip?: string[]): Promise<Shot> {
@@ -183,17 +190,42 @@ export function retakePose(pose: number) {
   const s = current();
   const shots = [...s.shots];
   shots[pose] = null;
+  const partners = [...s.partners];
+  partners[pose] = null;
   const retakes = [...s.retakes];
   retakes[pose] = (retakes[pose] ?? 0) + 1;
-  set({ ...s, shots, retakes, version: s.version + 1 });
+  set({ ...s, shots, partners, retakes, version: s.version + 1 });
   persist((id) => deleteShot(id, pose));
+}
+
+/**
+ * Together: the partner's photo for a pose (a JPEG data URL from the video line).
+ * `take` guards against a late photo of a pose that was retaken meanwhile.
+ */
+export async function setPartnerShot(pose: number, url: string, take: number) {
+  const shot = await imageToShot(url);
+  const s = current();
+  if ((s.retakes[pose] ?? 0) !== take) return;
+  const partners = [...s.partners];
+  partners[pose] = shot;
+  set({ ...s, partners, version: s.version + 1 });
+}
+
+/** Together: the partner's live clip, once it arrives (does not change the strip). */
+export function setPartnerClip(pose: number, clip: string[], take: number) {
+  const s = current();
+  const shot = s.partners[pose];
+  if (!shot || (s.retakes[pose] ?? 0) !== take) return;
+  const partners = [...s.partners];
+  partners[pose] = { ...shot, clip };
+  set({ ...s, partners });
 }
 
 /** Drop photos (e.g. layout changed). Settings and the backend session stay. */
 export function clearShots() {
   const s = current();
-  if (!s.shots.length && !s.retakes.length) return;
-  set({ ...s, shots: [], retakes: [], version: s.version + 1 });
+  if (!s.shots.length && !s.retakes.length && !s.partners.length) return;
+  set({ ...s, shots: [], partners: [], retakes: [], version: s.version + 1 });
   persist(clearSessionShots);
 }
 
@@ -206,11 +238,14 @@ export function endSession() {
   if (link) clearSessionShots(link.id).catch(() => {});
   clearLink();
   clearOrder();
+  // A new strip is a new room too (phase 7).
+  clearTogether();
+  closeLive();
   try {
     sessionStorage.removeItem(PROGRESS_KEY);
   } catch {
     // ignore
   }
   const s = current();
-  set({ ...s, shots: [], retakes: [], version: 0, restored: true });
+  set({ ...s, shots: [], partners: [], retakes: [], version: 0, restored: true });
 }

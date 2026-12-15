@@ -212,3 +212,47 @@ export interface DateRange {
   from?: string;
   to?: string;
 }
+
+/* ---------- Together rooms (API_CONTRACT.md §6, phase 7) ---------- */
+
+/** `POST /sessions/{id}/room` body (names + message proposed in Q25). */
+export interface CreateRoomBody {
+  /** Shown on the strip under the host's photos and in the lobby (≤ 20). */
+  hostName: string;
+  /** Who the host is inviting; pre-fills the guest's "Join as" (≤ 20). */
+  partnerName?: string;
+  /** Short note shown on the guest's Join screen (≤ 80). */
+  message?: string;
+}
+
+export interface RoomCreated {
+  code: string;
+  joinUrl: string;
+  expiresAt: string;
+}
+
+export type RoomStatus = "open" | "full" | "expired";
+
+/** `GET /rooms/{code}` (shape proposed in Q26): what the Join screen and the lobby show. */
+export interface RoomInfo {
+  code: string;
+  hostName: string;
+  partnerName?: string;
+  /** Set once the guest has joined. */
+  guestName?: string;
+  message?: string;
+  messageAt?: string;
+  tier: Tier;
+  settings: SessionSettings;
+  /** Name of the Premium frame, for "Premium · Together · Retro Film". */
+  frameName?: string;
+  status: RoomStatus;
+  seatsLeft: number;
+  expiresAt: string;
+}
+
+/** `POST /rooms/{code}/join`. */
+export interface JoinRoomResponse {
+  guestToken: string;
+  room: RoomInfo;
+}

@@ -55,6 +55,11 @@ function release(stream: MediaStream) {
   }, RELEASE_AFTER_MS);
 }
 
+/** The live camera stream, if a booth page has it open (Together sends it over WebRTC). */
+export function cameraStream(): MediaStream | null {
+  return shared?.stream.active ? shared.stream : null;
+}
+
 /**
  * Starts the front camera into `videoRef` while mounted and releases it on cleanup.
  * Next.js keeps hidden pages mounted (Activity) but runs effect cleanup when a page is hidden,

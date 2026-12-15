@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import type { AdminFrameBody, CreateSessionBody } from "../types";
-import { createMockApi, EMAIL_DELAY_MS, PAY_AFTER_MS, SHARE_TTL_MS, WALL_APPROVE_MS, WALL_REJECT_MS } from ".";
+import { createMockApi, EMAIL_DELAY_MS, PAY_AFTER_MS, ROOM_TTL_MS, SHARE_TTL_MS, WALL_APPROVE_MS, WALL_REJECT_MS } from ".";
 import { MOCK_ADMIN } from "./admin";
 import { frameBody } from "@/lib/admin/frames";
 import { memoryBlobs } from "./blobs";
@@ -340,5 +340,47 @@ describe("mock API · admin", () => {
     t.tick(PAY_AFTER_MS);
     await t.api.getOrder(order.orderId, sessionToken);
     expect((await t.api.getFrameOverlay(session.id, sessionToken, "sakura-spring")).overlayUrl).toMatch(/^blob:/);
+  });
+});
+
+describe("mock API · Together rooms", () => {
+  let t: ReturnType<typeof setup>;
+  beforeEach(() => (t = setup()));
+  const together = { ...body, booth: "together" as const, mode: "together" as const };
+
+  it("a Together host opens one room; it is idempotent and carries the names", async () => {
+    const { session, sessionToken } = await t.api.createSession(together);
+    const a = await t.api.createRoom(session.id, sessionToken, { hostName: " Mira ", partnerName: "Dio", message: "ayo foto!" });
+    expect(a.code).toMatch(/^[A-Z2-9]{4}$/);
+    expect(a.joinUrl).toBe(`https://photobooth.test/t/${a.code}`);
+    const b = await t.api.createRoom(session.id, sessionToken, { hostName: "Mira" });
+    expect(b.code).toBe(a.code);
+    const { room } = await t.api.getRoom(a.code.toLowerCase());
+    expect(room).toMatchObject({ hostName: "Mira", status: "open", seatsLeft: 1, tier: "free" });
+    expect(room.settings.caption).toBe("dua kota");
+  });
+
+  it("needs a Together session, a host name, and payment for Premium", async () => {
+    const single = await t.api.createSession(body);
+    expect(await code(t.api.createRoom(single.session.id, single.sessionToken, { hostName: "Mira" }))).toBe("NOT_TOGETHER");
+    const { session, sessionToken } = await t.api.createSession(together);
+    expect(await code(t.api.createRoom(session.id, sessionToken, { hostName: "  " }))).toBe("VALIDATION_ERROR");
+    const premium = await t.api.createSession({ ...together, tier: "premium", settings: { ...body.settings, frameId: "retro-film" } });
+    expect(await code(t.api.createRoom(premium.session.id, premium.sessionToken, { hostName: "Mira" }))).toBe("PAYMENT_REQUIRED");
+  });
+
+  it("one guest takes the seat; a second is refused; the room closes after 30 minutes", async () => {
+    const { session, sessionToken } = await t.api.createSession(together);
+    const { code: c } = await t.api.createRoom(session.id, sessionToken, { hostName: "Mira" });
+    const joined = await t.api.joinRoom(c, "Dio");
+    expect(joined.guestToken).toMatch(/^gst_/);
+    expect(joined.room).toMatchObject({ guestName: "Dio", status: "full", seatsLeft: 0 });
+    expect(await code(t.api.joinRoom(c, "Ayu"))).toBe("ROOM_FULL");
+    expect(await code(t.api.getRoom("ZZZZ"))).toBe("ROOM_NOT_FOUND");
+    const other = await t.api.createSession(together);
+    const { code: c2 } = await t.api.createRoom(other.session.id, other.sessionToken, { hostName: "Ayu" });
+    t.tick(ROOM_TTL_MS);
+    expect((await t.api.getRoom(c2)).room.status).toBe("expired");
+    expect(await code(t.api.joinRoom(c2, "Dio"))).toBe("ROOM_EXPIRED");
   });
 });
