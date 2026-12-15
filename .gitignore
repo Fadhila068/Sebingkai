@@ -45,3 +45,6 @@ next-env.d.ts
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# frame PNG exports (scripts/export-frames.mjs)
+/exports/
