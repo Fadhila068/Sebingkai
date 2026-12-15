@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import type { Frame } from "@/lib/api/types";
 import { layoutOption } from "@/lib/booth/options";
-import type { BoothSettings } from "@/lib/booth/session";
+import { type BoothSettings, isPremium } from "@/lib/booth/session";
 import { getLink } from "@/lib/booth/link";
 import { freeDesign, premiumDesign, type StripDesign } from "@/lib/frames/design";
 
@@ -74,7 +74,7 @@ export function useBoothLook(
   /** Customize Free lists the free frames, so it always loads them. */
   opts: { listFrames?: boolean } = {},
 ): BoothLook & { allFrames: Frame[] | null; framesError: string | null; retryFrames: () => void } {
-  const premium = settings.booth === "premium";
+  const premium = isPremium(settings);
   const tier = premium ? "premium" : "free";
   // Elsewhere Free only needs frames when one was picked; colors draw at once.
   const { frames, error, retry } = useFrames(premium || !!settings.frameId || !!opts.listFrames);

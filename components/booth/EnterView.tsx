@@ -1,16 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef } from "react";
-import { COUNTDOWNS, SHUTTER_MODES } from "@/lib/booth/options";
-import { updateSettings, useBooth } from "@/lib/booth/store";
+import { useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { COUNTDOWNS, filterOption, SHUTTER_MODES } from "@/lib/booth/options";
+import { saveLook } from "@/lib/booth/remote";
+import { getBooth, updateSettings, useBooth } from "@/lib/booth/store";
 import { classifyLight, LIGHT_COPY, lightBars } from "@/lib/camera/light";
 import { useCamera } from "@/lib/camera/useCamera";
 import { useLightCheck } from "@/lib/camera/useLightCheck";
-import { FooterBar, StageTop, StepHeader, StepSlide } from "./BoothChrome";
+import { FACE_COPY } from "@/lib/camera/face";
+import { useFaceCheck } from "@/lib/camera/useFaceCheck";
+import { FooterBar, GroupLabel, StageTop, StepHeader, StepSlide } from "./BoothChrome";
 import { BoothInterior } from "./BoothInterior";
 import { CameraError } from "./CameraError";
-import { Segmented, Toggle } from "./Controls";
+import { FilterChips, GlowControl, IntensitySlider, Segmented, Toggle } from "./Controls";
 import { CameraIcon, FaceScanIcon, PersonIcon, SunIcon } from "./icons";
 import { useFilterCss } from "./StripPreview";
 import { useSessionGuard } from "./useSessionGuard";
@@ -25,7 +29,11 @@ const TONE = {
   guide: { dot: "bg-paper-deep text-ink", status: "text-muted" },
 };
 
-/** Step 03 · Enter Booth (Figma 21:378): live camera, light check, countdown and shutter sound. */
+/**
+ * Step 03 · Enter Booth (Figma 21:378): live camera, light check, countdown and shutter sound.
+ * Filter + Glow live here since 12 Dec 2026 (owner request): picked on the live camera,
+ * saved on the session when shooting starts.
+ */
 export function EnterView() {
   const router = useRouter();
   useSessionGuard();
@@ -35,8 +43,19 @@ export function EnterView() {
   const ready = camera.status === "ready";
   const luma = useLightCheck(videoRef, ready);
   const light = luma === null ? null : classifyLight(luma);
+  const face = useFaceCheck(videoRef, ready);
+  const placed = face !== "loading" && face !== "unavailable" ? face : null;
   const { css, defs } = useFilterCss(settings.filter, settings.filterIntensity, settings.glow);
-  const { poses } = useBoothLook(settings);
+  const { poses, frame } = useBoothLook(settings);
+  const filter = filterOption(settings.filter);
+  const [starting, setStarting] = useState(false);
+
+  async function startShooting() {
+    if (starting) return;
+    setStarting(true);
+    await saveLook(api, getBooth().settings, frame);
+    router.push("/booth/capture");
+  }
 
   const checks: Check[] = [
     {
@@ -51,10 +70,17 @@ export function EnterView() {
       tone: light ? (LIGHT_COPY[light].ok ? "ok" : "warn") : "wait",
       Icon: SunIcon,
     },
-    // Face detection comes in phase 8 (T4); until then this is a guide only.
-    { title: "Fit in the frame", status: "USE THE OVAL", tone: "guide", Icon: FaceScanIcon },
+    // Face position (phase 8a): advice only, it never blocks START SHOOTING.
+    {
+      title: "Fit in the frame",
+      status: placed ? FACE_COPY[placed].status : face === "unavailable" ? "USE THE OVAL" : ready ? "CHECKING…" : "WAITING…",
+      tone: placed ? (placed === "ok" ? "ok" : "warn") : face === "unavailable" ? "guide" : "wait",
+      Icon: FaceScanIcon,
+    },
   ];
   const readyCount = checks.filter((c) => c.tone === "ok").length;
+  // Without the detector the oval is a guide, so only two checks can be ticked.
+  const checkTotal = face === "unavailable" ? 2 : 3;
 
   return (
     <StepSlide step={3}>
@@ -72,6 +98,7 @@ export function EnterView() {
         }
       />
       <div className="grid gap-5 lg:grid-cols-[1fr_200px] lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-5">
         <BoothInterior
           videoRef={videoRef}
           videoFilter={css}
@@ -100,22 +127,47 @@ export function EnterView() {
             <CameraError kind={camera.error} onRetry={camera.retry} />
           ) : (
             <>
-              <div className="grid aspect-[3/4] w-[34%] max-w-[156px] min-w-[110px] place-items-center rounded-[50%] border-2 border-dashed border-step-mustard">
+              <div
+                className={`grid aspect-[3/4] w-[34%] max-w-[156px] min-w-[110px] place-items-center rounded-[50%] border-2 transition-colors duration-300 ${
+                  placed === "ok" ? "border-solid border-step-sage" : "border-dashed border-step-mustard"
+                }`}
+              >
                 {!ready && <PersonIcon className="size-10 text-cream" />}
               </div>
-              <p className="mt-4 font-display text-[15px] text-cream italic [text-shadow:0_1px_6px_rgb(0_0_0/0.6)]">
-                {ready ? "Center your face inside the oval" : "Waking up the camera…"}
+              <p aria-live="polite" className="mt-4 font-display text-[15px] text-cream italic [text-shadow:0_1px_6px_rgb(0_0_0/0.6)]">
+                {!ready ? "Waking up the camera…" : placed ? FACE_COPY[placed].hint : "Center your face inside the oval"}
               </p>
             </>
           )}
         </BoothInterior>
+
+        {/* Look (derived from the Customize options panel 21:310): filter + Glow on the live camera. */}
+        <section
+          aria-label="Filter and glow"
+          className="grid gap-5 rounded-md border-[1.5px] border-(--color-dashed) bg-cream px-4 py-5 shadow-[3px_3px_0_var(--color-ink)] md:grid-cols-[minmax(0,1fr)_240px] md:gap-7 md:px-6"
+        >
+          <div className="flex flex-col gap-3">
+            <GroupLabel label="FILTER" value={filter.label} />
+            <FilterChips value={settings.filter} onChange={(f) => updateSettings({ filter: f })} />
+            <IntensitySlider
+              value={settings.filterIntensity}
+              onChange={(filterIntensity) => updateSettings({ filterIntensity })}
+              disabled={settings.filter === "original"}
+            />
+          </div>
+          <div className="flex flex-col gap-3 border-t border-line pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+            <GroupLabel label="EFFECT" value={settings.glow > 0 ? `glow ${settings.glow}%` : "off"} />
+            <GlowControl value={settings.glow} onChange={(glow) => updateSettings({ glow })} />
+          </div>
+        </section>
+        </div>
 
         {/* Prep rail (23:859) */}
         <aside className="flex flex-col gap-4 rounded-md border-[1.5px] border-(--color-dashed) bg-cream px-4 py-[18px] shadow-[3px_3px_0_var(--color-ink)]">
           <div>
             <p className="font-mono text-xs font-bold tracking-[0.14em]">BEFORE THE FLASH</p>
             <p className="font-display text-[15px] text-muted italic">
-              {readyCount} of 2 ready
+              {readyCount} of {checkTotal} ready
             </p>
           </div>
           <ul className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-1">
@@ -164,16 +216,16 @@ export function EnterView() {
       <FooterBar
         step={3}
         summaryLabel="YOUR SESSION"
-        summary={`${poses} poses · ${settings.countdown}-second countdown`}
+        summary={`${poses} poses · ${filter.label}${settings.glow > 0 ? " + glow" : ""} · ${settings.countdown}s countdown`}
         back={{ label: "←  Back", href: "/booth/customize" }}
         next={{
           label: (
             <>
-              START SHOOTING <span aria-hidden className="text-lg">→</span>
+              {starting ? "OPENING…" : "START SHOOTING"} <span aria-hidden className="text-lg">→</span>
             </>
           ),
-          onClick: () => router.push("/booth/capture"),
-          disabled: !ready,
+          onClick: startShooting,
+          disabled: !ready || starting,
         }}
       />
     </StepSlide>

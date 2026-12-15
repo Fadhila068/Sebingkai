@@ -2,10 +2,10 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { primaryButton, primaryDisabled } from "@/components/ui/Button";
 import { filterOption, posePrompt } from "@/lib/booth/options";
-import { canRetake, nextPose } from "@/lib/booth/session";
+import { canRetake, nextPose, retakesLeft } from "@/lib/booth/session";
 import { playShutter } from "@/lib/booth/shutter";
 import { retakePose, setShot, setShotClip, useBooth } from "@/lib/booth/store";
 import { createClipRecorder } from "@/lib/camera/clip";
@@ -14,6 +14,7 @@ import { FooterBar, StageTop, StepHeader, StepSlide } from "./BoothChrome";
 import { BoothInterior } from "./BoothInterior";
 import { CameraError } from "./CameraError";
 import { useToday } from "./Controls";
+import { PhotoViewer } from "./PhotoViewer";
 import { RetakePicker } from "./RetakePicker";
 import { StripPreview, useFilterCss } from "./StripPreview";
 import { useSessionGuard } from "./useSessionGuard";
@@ -28,7 +29,8 @@ const AUTO_BREATH_MS = 1400;
  * - Manual (default): each pose starts with TAKE PHOTO (or Space); Auto runs pose after pose.
  * - The middle of the camera stays clear: no ring; the countdown is a large translucent
  *   number, prompt and buttons live in a bar at the bottom of the camera.
- * - Any taken photo can be retaken (picker, or tap it in the strip), 3 times per pose (K9).
+ * - Any taken photo can be retaken, 3 times per pose (K9): from the picker, or tap it in the
+ *   strip to see it up close and press RETAKE THIS PHOTO (owner request, 12 Dec 2026).
  * - Every shot records a short "live" clip around the flash for the GIF.
  */
 export function CaptureView() {
@@ -66,6 +68,8 @@ export function CaptureView() {
   const [count, setCount] = useState<number>(settings.countdown);
   const [flashes, setFlashes] = useState(0);
   const [picker, setPicker] = useState(false);
+  /** Pose open in the photo viewer. */
+  const [viewing, setViewing] = useState<number | null>(null);
   const recorder = useRef<ReturnType<typeof createClipRecorder> | null>(null);
 
   const start = useCallback(() => {
@@ -84,7 +88,8 @@ export function CaptureView() {
     let t: number | undefined;
     if (phase === "waiting") {
       if (pose === -1) t = window.setTimeout(() => setPhase("done"), 0);
-      else if (!manual) t = window.setTimeout(start, AUTO_BREATH_MS);
+      // Auto waits while a photo or the retake picker is open.
+      else if (!manual && viewing === null && !picker) t = window.setTimeout(start, AUTO_BREATH_MS);
     } else if (phase === "counting") {
       t = window.setTimeout(() => {
         if (count > 1) {
@@ -110,12 +115,12 @@ export function CaptureView() {
       else if (fromKeep) t = window.setTimeout(() => router.push("/booth/keep"), 900);
     }
     return () => window.clearTimeout(t);
-  }, [ready, phase, count, pose, manual, start, settings.shutterSound, reduced, fromKeep, router]);
+  }, [ready, phase, count, pose, manual, start, settings.shutterSound, reduced, fromKeep, router, viewing, picker]);
 
   useEffect(() => () => recorder.current?.stop(), []);
 
   // Space = TAKE PHOTO in manual mode.
-  const canStart = ready && manual && phase === "waiting" && pose !== -1 && !picker;
+  const canStart = ready && manual && phase === "waiting" && pose !== -1 && !picker && viewing === null;
   useEffect(() => {
     if (!canStart) return;
     const onKey = (e: KeyboardEvent) => {
@@ -135,10 +140,14 @@ export function CaptureView() {
   function retake(i: number) {
     if (busy || !shots[i] || !canRetake(retakes, i)) return;
     setPicker(false);
+    setViewing(null);
     retakePose(i);
     setPhase("waiting");
   }
   const closePicker = useCallback(() => setPicker(false), []);
+  const closeViewer = useCallback(() => setViewing(null), []);
+  // Stable list, so the viewer renders each photo's look once per opening.
+  const taken = useMemo(() => shots.slice(0, poses).flatMap((s, i) => (s ? [{ pose: i, canvas: s.canvas }] : [])), [shots, poses]);
 
   const filter = filterOption(settings.filter);
   const prompt = pose >= 0 ? posePrompt(pose) : null;
@@ -286,11 +295,11 @@ export function CaptureView() {
               filterCss={css}
               shots={shots.map((s) => s?.url ?? null)}
               activeIndex={done ? -1 : pose}
-              onSlotClick={busy ? undefined : retake}
+              onSlotClick={busy ? undefined : setViewing}
               className={!look.premium && settings.layout === "2x2" ? "w-[150px] lg:w-full" : "w-[110px] lg:w-[128px]"}
             />
           )}
-          {filled > 0 && !busy && <p className="text-center text-xs text-muted">Tap a photo to retake it.</p>}
+          {filled > 0 && !busy && <p className="text-center text-xs text-muted">Tap a photo to see it up close or retake it.</p>}
           {!done && pose >= 0 && (
             <div className="w-full">
               {pose + 1 < poses && (
@@ -326,6 +335,20 @@ export function CaptureView() {
           disabled: !done,
         }}
       />
+      <AnimatePresence>
+        {viewing !== null && shots[viewing] && !busy && (
+          <PhotoViewer
+            shots={taken}
+            start={viewing}
+            filter={settings.filter}
+            intensity={settings.filterIntensity}
+            glow={settings.glow}
+            onClose={closeViewer}
+            retakesLeft={(i) => retakesLeft(retakes, i)}
+            onRetake={retake}
+          />
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {picker && <RetakePicker poses={poses} retakes={retakes} filterCss={css} onClose={closePicker} onPick={retake} />}
       </AnimatePresence>

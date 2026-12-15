@@ -4,19 +4,23 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CAPTION_MAX, filterOption, frameColorOption, LAYOUTS } from "@/lib/booth/options";
-import { clampCaption, validateEmail } from "@/lib/booth/session";
+import { CAPTION_MAX, frameColorOption, LAYOUTS } from "@/lib/booth/options";
+import { clampCaption, isTogether, validateEmail } from "@/lib/booth/session";
 import { api, errorMessage } from "@/lib/api";
 import { saveFreeSession } from "@/lib/booth/remote";
 import { clearShots, getBooth, updateSettings, useBooth } from "@/lib/booth/store";
 import { FooterBar, GroupLabel, StageTop, StepHeader, StepSlide } from "./BoothChrome";
-import { ColorSwatches, FilterChips, GlowControl, IntensitySlider, Segmented, useToday } from "./Controls";
+import { ColorSwatches, Segmented, useToday } from "./Controls";
 import { FrameCard } from "./PremiumCustomizeView";
 import { StripPreview, useFilterCss } from "./StripPreview";
 import { useBoothLook } from "./useStripDesign";
 import { freeDesign } from "@/lib/frames/design";
+import { pairNames, TogetherFields, validateHostName } from "@/components/together/TogetherFields";
 
-/** Step 02 · Customize Free (Figma 21:154), with 8 filters + intensity (N1) and the privacy line (N4). */
+/**
+ * Step 02 · Customize Free (Figma 21:154), with the privacy line (N4). Filter + Glow
+ * moved to Enter, next to the live camera (owner request, 12 Dec 2026).
+ */
 export function CustomizeView() {
   const router = useRouter();
   const { settings } = useBooth();
@@ -25,17 +29,21 @@ export function CustomizeView() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  // Together host (phase 7, Figma D3a 73:3006): names on the strip, then the invite.
+  const together = isTogether(settings);
+  const pair = together ? pairNames(settings.together) : undefined;
   const { css, defs } = useFilterCss(settings.filter, settings.filterIntensity, settings.glow);
 
   // Arriving here directly (or from Filter Lab) means the Free booth; Premium has its own view.
   // Read the store itself: during hydration the hook still shows the server snapshot (booth: null).
   useEffect(() => {
     const booth = getBooth().settings.booth;
-    if (booth !== "free" && booth !== "premium") updateSettings({ booth: "free" });
+    if (booth !== "free" && booth !== "premium" && booth !== "together") updateSettings({ booth: "free" });
   }, [settings.booth]);
 
   const color = frameColorOption(settings.frameColor);
-  const filter = filterOption(settings.filter);
   // A free frame from the admin panel (12 Dec 2026) replaces the color and layout.
   const look = useBoothLook(settings, { listFrames: true });
   const frame = look.frame;
@@ -51,9 +59,11 @@ export function CustomizeView() {
   async function next() {
     if (saving) return;
     const error = validateEmail(settings.email);
+    const hostError = together ? validateHostName(settings.together.hostName) : null;
     setEmailError(error);
-    if (error) {
-      emailRef.current?.focus();
+    setNameError(hostError);
+    if (error || hostError) {
+      (error ? emailRef : nameRef).current?.focus();
       return;
     }
     updateSettings({ email: settings.email.trim() });
@@ -64,7 +74,7 @@ export function CustomizeView() {
       const { created } = await saveFreeSession(api, getBooth().settings, frame);
       // Photos belong to a session: a new session starts with an empty strip.
       if (created) clearShots();
-      router.push("/booth/enter");
+      router.push(together ? "/booth/together/invite" : "/booth/enter");
     } catch (e) {
       setSaveError(errorMessage(e));
     } finally {
@@ -76,9 +86,9 @@ export function CustomizeView() {
     <StepSlide step={2}>
       {defs}
       <StepHeader
-        eyebrow="STEP 02 OF 05"
+        eyebrow={together ? "STEP 02 OF 05 · TOGETHER" : "STEP 02 OF 05"}
         title="Customize Your"
-        accent="Moment."
+        accent={together ? "Moment, Together." : "Moment."}
         intro="Dress up your strip before the flash. Every change shows up on the preview right away — nothing is final until you step inside."
         hint={
           <>
@@ -95,7 +105,10 @@ export function CustomizeView() {
           className="flex flex-col items-center justify-between gap-4 rounded-md bg-ink p-4 shadow-[5px_5px_0_var(--color-ink)] md:p-5 lg:min-h-[478px]"
         >
           <div className="w-full">
-            <StageTop left="LIVE PREVIEW" right={`${look.poses} POSES · ${design.inches.w}×${design.inches.h} IN`} />
+            <StageTop
+              left="LIVE PREVIEW"
+              right={pair ? `${look.poses} POSES · ${pair.host} + ${pair.guest}`.toUpperCase() : `${look.poses} POSES · ${design.inches.w}×${design.inches.h} IN`}
+            />
           </div>
           <div className="grid flex-1 place-items-center py-2">
             <AnimatePresence mode="popLayout" initial={false}>
@@ -111,6 +124,7 @@ export function CustomizeView() {
                   caption={settings.caption}
                   date={date}
                   filterCss={css}
+                  pair={pair}
                   className={!frame && settings.layout === "2x2" ? "w-[min(254px,62vw)]" : "w-[min(168px,42vw)]"}
                 />
               </motion.div>
@@ -151,16 +165,6 @@ export function CustomizeView() {
               </div>
             </div>
           )}
-          <div className="flex flex-col gap-3">
-            <GroupLabel label="FILTER" value={filter.label} />
-            <FilterChips value={settings.filter} onChange={(f) => updateSettings({ filter: f })} />
-            <IntensitySlider
-              value={settings.filterIntensity}
-              onChange={(filterIntensity) => updateSettings({ filterIntensity })}
-              disabled={settings.filter === "original"}
-            />
-            <GlowControl value={settings.glow} onChange={(glow) => updateSettings({ glow })} />
-          </div>
           <div className="flex flex-col gap-3">
             <GroupLabel label="LAYOUT" value={`${look.poses} poses`} />
             {frame ? (
@@ -204,7 +208,11 @@ export function CustomizeView() {
               </div>
             </div>
             <div className="flex flex-col gap-3">
-              <GroupLabel label="EMAIL" value="strip sent here" id="email-label" />
+              <GroupLabel
+                label={together ? "YOUR EMAIL · HOST" : "EMAIL"}
+                value={together ? `${settings.together.partnerName.trim() || "they"} ${settings.together.partnerName.trim() ? "gets" : "get"} a link` : "strip sent here"}
+                id="email-label"
+              />
               <input
                 ref={emailRef}
                 type="email"
@@ -238,17 +246,29 @@ export function CustomizeView() {
               </p>
             </div>
           </div>
+          {together && (
+            <TogetherFields
+              ref={nameRef}
+              value={settings.together}
+              nameError={nameError}
+              onChange={(v) => {
+                const next = { ...settings.together, ...v };
+                updateSettings({ together: next });
+                if (nameError) setNameError(validateHostName(next.hostName));
+              }}
+            />
+          )}
         </section>
       </div>
       <FooterBar
         step={2}
         summaryLabel="YOU PICKED"
-        summary={`Free · ${frame ? frame.name : color.label} · ${filter.label}`}
-        back={{ label: "←  Back", href: "/booth" }}
+        summary={together ? `Free · Together · ${frame ? frame.name : color.label}` : `Free · ${frame ? frame.name : color.label} · ${look.poses} poses`}
+        back={{ label: "←  Back", href: together ? "/booth/together" : "/booth" }}
         next={{
           label: (
             <>
-              {saving ? "SAVING…" : "NEXT: ENTER BOOTH"} <span aria-hidden className="text-lg">→</span>
+              {saving ? "SAVING…" : together ? "NEXT: INVITE YOUR PERSON" : "NEXT: ENTER BOOTH"} <span aria-hidden className="text-lg">→</span>
             </>
           ),
           onClick: next,

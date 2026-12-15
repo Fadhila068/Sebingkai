@@ -180,7 +180,8 @@ export function StepSlide({ step, children }: { step: number; children: ReactNod
   }, [step]);
   return (
     <motion.div
-      initial={{ opacity: 0, x: dir * 40 }}
+      // First page of a visit: no fade-in, so the server HTML shows at once (Lighthouse LCP).
+      initial={dir === 0 ? false : { opacity: 0, x: dir * 40 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
     >

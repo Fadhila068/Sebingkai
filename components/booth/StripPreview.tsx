@@ -56,6 +56,8 @@ export function StripPreview({
   className = "",
   style,
   onSlotClick,
+  pair,
+  pairShots,
 }: {
   design: StripDesign;
   caption: string;
@@ -66,7 +68,11 @@ export function StripPreview({
   variant?: "preview" | "rail";
   className?: string;
   style?: React.CSSProperties;
-  /** Capture: tap a taken photo to retake it. */
+  /** Together: every slot is split, host on the left, guest on the right, with name tags (Figma 73:3057). */
+  pair?: { host: string; guest: string };
+  /** Together rail: [host, guest] photo URLs per slot, as they arrive. */
+  pairShots?: ([string | null, string | null] | null)[];
+  /** Capture: tap a taken photo to see it up close (and retake it from there). */
   onSlotClick?: (pose: number) => void;
 }) {
   const cq = (px: number) => `${(px / d.width) * 100}cqw`;
@@ -113,6 +119,45 @@ export function StripPreview({
           )),
         )}
       {d.slots.map((s, i) => {
+        const halves = pair && pairShots?.[i];
+        if (pair && halves && (halves[0] || halves[1])) {
+          const inner = (
+            <>
+              {halves.map((src, half) => (
+                <div key={half} className="relative flex-1 overflow-hidden" style={{ background: `color-mix(in srgb, ${d.fill} 72%, var(--color-ink))` }}>
+                  {src ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- local data URL
+                    <img src={src} alt="" className="size-full object-cover" style={{ filter: filterCss }} />
+                  ) : (
+                    <span className="absolute inset-0 grid place-items-center font-mono text-[9px] text-cream/70">…</span>
+                  )}
+                  <span
+                    className={`absolute top-[6%] left-[6%] max-w-[88%] truncate rounded-[2px] px-[0.5em] py-[0.15em] font-mono leading-none font-bold tracking-[0.08em] uppercase ${half === 0 ? "bg-ink text-cream" : "bg-cream text-ink"}`}
+                    style={{ fontSize: cq(18) }}
+                  >
+                    {half === 0 ? pair.host : pair.guest}
+                  </span>
+                </div>
+              ))}
+            </>
+          );
+          return onSlotClick && halves[0] && halves[1] ? (
+            <button
+              key={`${i}:${halves[0]}`}
+              type="button"
+              onClick={() => onSlotClick(i)}
+              aria-label={`See photo ${i + 1}`}
+              className="absolute flex gap-[3%] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-step-mustard"
+              style={box(s.x, s.y, s.w, s.h)}
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={`${i}:${halves[0]}:${halves[1]}`} className="absolute flex gap-[3%]" style={box(s.x, s.y, s.w, s.h)}>
+              {inner}
+            </div>
+          );
+        }
         const shot = shots?.[i];
         const Icon = POSE_ICONS[i % POSE_ICONS.length];
         const style = box(s.x, s.y, s.w, s.h);
@@ -122,7 +167,7 @@ export function StripPreview({
               key={`${i}:${shot}`}
               type="button"
               onClick={() => onSlotClick(i)}
-              aria-label={`Retake photo ${i + 1}`}
+              aria-label={`See photo ${i + 1}`}
               className="group/slot absolute overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-step-mustard"
               style={style}
             >
@@ -174,6 +219,26 @@ export function StripPreview({
                   {i + 1}
                 </span>
               )}
+            </div>
+          );
+        }
+        if (pair) {
+          return (
+            <div key={i} className="absolute flex gap-[3%]" style={style}>
+              {([
+                [pair.host, "bg-ink text-cream"],
+                [pair.guest, "bg-cream text-ink"],
+              ] as const).map(([name, tag], half) => (
+                <div key={half} className="relative grid flex-1 place-items-center" style={{ background: PLACEHOLDER_PHOTO, filter: filterCss }}>
+                  <Icon className="w-[30%] max-w-6 text-cream/85" />
+                  <span
+                    className={`absolute top-[6%] left-[6%] max-w-[88%] truncate rounded-[2px] px-[0.5em] py-[0.15em] font-mono leading-none font-bold tracking-[0.08em] uppercase ${tag}`}
+                    style={{ fontSize: cq(18) }}
+                  >
+                    {name}
+                  </span>
+                </div>
+              ))}
             </div>
           );
         }

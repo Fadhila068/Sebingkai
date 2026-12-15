@@ -13,7 +13,7 @@
   --color-ink: #2b211c; /* surface/ink, text/ink */
 
   /* Text */
-  --color-muted: #7a6a5c; /* text/muted */
+  --color-muted: #766657; /* text/muted (Figma #7a6a5c, darkened a hair for 4.5:1 contrast on paper, 13 Dec 2026) */
   --color-on-dark: #f4ebdd; /* text/on-dark */
 
   /* Brand */

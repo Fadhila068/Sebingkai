@@ -3,19 +3,24 @@
 import { AnimatePresence } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { primaryButton, primaryDisabled } from "@/components/ui/Button";
 import { filterOption } from "@/lib/booth/options";
 import { stripFileName } from "@/lib/booth/files";
 import { getLink } from "@/lib/booth/link";
-import { isComplete } from "@/lib/booth/session";
+import { isComplete, isTogether } from "@/lib/booth/session";
+import type { RoomEvent } from "@/lib/together/channel";
+import { getTogether, type TogetherLink } from "@/lib/together/link";
+import type { MyState } from "@/lib/together/live";
+import { timeZone } from "@/lib/together/place";
+import { useRoom } from "@/components/together/useRoom";
+import { WallConsent } from "@/components/together/WallConsent";
 import { endSession, retakePose, useBooth } from "@/lib/booth/store";
 import { composeGif, composePdf, composeStrip, downloadBlob, type StripInput, toBlob } from "@/lib/compose/draw";
 import { FooterBar, StageTop, StepHeader, StepSlide } from "./BoothChrome";
 import { useToday } from "./Controls";
 import { DownloadIcon } from "./icons";
 import { EmailStatus } from "./EmailStatus";
-import { PhotoViewer } from "./PhotoViewer";
 import { RetakePicker } from "./RetakePicker";
 import { ShareGroup } from "./ShareGroup";
 import { useFilterCss } from "./StripPreview";
@@ -30,13 +35,41 @@ type Format = "png" | "gif" | "pdf";
 export function KeepView() {
   const router = useRouter();
   useSessionGuard();
-  const { settings, shots, retakes, version, restored } = useBooth();
+  const { settings, shots, partners, retakes, version, restored } = useBooth();
+  // Together (phase 7b, Figma D9a 73:4524 host / D9b 73:4738 guest): one strip for two.
+  const together = isTogether(settings);
+  const [tlink, setTlink] = useState<TogetherLink | null>(null);
+  useEffect(() => {
+    const t = window.setTimeout(() => setTlink(getTogether()), 0);
+    return () => window.clearTimeout(t);
+  }, []);
+  const guest = together && tlink?.role === "guest";
+  const [guestYes, setGuestYes] = useState(false);
+  const [hostYes, setHostYes] = useState(false);
+  const me: MyState | null = useMemo(
+    () => (tlink ? { role: tlink.role, name: tlink.name, stage: "keep", checks: { camera: true, light: true, face: true }, timeZone: timeZone() } : null),
+    [tlink],
+  );
+  const onRoomEvent = useCallback(
+    (e: RoomEvent) => {
+      // The host retakes: both screens go back to Capture (N6).
+      if (e.type === "retake" && e.from === "host") {
+        retakePose(e.pose);
+        router.push("/booth/capture");
+      }
+      if (e.type === "consent") (e.from === "guest" ? setGuestYes : setHostYes)(e.onWall);
+    },
+    [router],
+  );
+  const room = useRoom(together ? (tlink?.code ?? null) : null, tlink?.role ?? null, me, onRoomEvent);
+  const partnerName = room.partner?.state.name || tlink?.partnerName || (guest ? "the host" : "your person");
+  const names = tlink ? { host: guest ? partnerName : tlink.name, guest: guest ? tlink.name : partnerName } : { host: "You", guest: "Them" };
   const date = useToday();
   const look = useBoothLook(settings);
   const { poses } = look;
   // Frames with overlay art print with the full-resolution art (null while it loads).
   const g = useFullArt(look.design, look.frame);
-  const complete = isComplete(shots, poses);
+  const complete = isComplete(shots, poses) && (!together || isComplete(partners, poses));
   // Premium is printed in HD: 1200×3600 (K6).
   const scale = look.premium ? 2 : 1;
   const filter = filterOption(settings.filter);
@@ -47,13 +80,11 @@ export function KeepView() {
   const [format, setFormat] = useState<Format>("png");
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState(false);
-  /** Photo open in the viewer (owner request, 12 Dec 2026). */
-  const [viewing, setViewing] = useState<number | null>(null);
-  const closeViewer = useCallback(() => setViewing(null), []);
   const closePicker = useCallback(() => setPicker(false), []);
   const { delivery, retry, resend } = useStripDelivery(
     // Only the strip composed from the current photos (a retake bumps the version).
-    complete && strip?.version === version ? strip.canvas : null,
+    // A Together guest has no session: only the host's strip is saved and emailed (K15).
+    complete && !guest && strip?.version === version ? strip.canvas : null,
     version,
   );
   // The share link is made once the strip is saved on the backend.
@@ -61,11 +92,17 @@ export function KeepView() {
   const { view: share, retry: retryShare, setWall } = useShare(saved);
 
   useEffect(() => {
-    if (!complete || !date || !g) return;
+    // Together: wait until we know which side we are, or the halves come out swapped.
+    if (!complete || !date || !g || (together && !tlink)) return;
     let cancelled = false;
     let gifUrl: string | null = null;
+    // Together: host on the left, guest on the right, whoever's screen this is.
+    const mine = shots.slice(0, poses).map((s) => s!.canvas);
+    const theirs = together ? partners.slice(0, poses).map((s) => s?.canvas) : [];
+    const left = together && guest ? (theirs as HTMLCanvasElement[]) : mine;
     const input: StripInput = {
-      shots: shots.slice(0, poses).map((s) => s!.canvas),
+      shots: left,
+      pair: together ? { right: guest ? mine : theirs, names } : undefined,
       design: g,
       filter: settings.filter,
       filterIntensity: settings.filterIntensity,
@@ -76,7 +113,9 @@ export function KeepView() {
     composeStrip(input, scale).then((canvas) => {
       if (!cancelled) setStrip({ canvas, url: canvas.toDataURL("image/png"), version });
     });
-    composeGif({ ...input, clips: shots.slice(0, poses).map((s) => s?.clip) }).then((blob) => {
+    const myClips = shots.slice(0, poses).map((s) => s?.clip);
+    const theirClips = partners.slice(0, poses).map((s) => s?.clip);
+    composeGif({ ...input, clips: guest ? theirClips : myClips, pairClips: together ? (guest ? myClips : theirClips) : undefined }).then((blob) => {
       if (cancelled) return;
       gifUrl = URL.createObjectURL(blob);
       setGif({ blob, url: gifUrl });
@@ -85,7 +124,8 @@ export function KeepView() {
       cancelled = true;
       if (gifUrl) URL.revokeObjectURL(gifUrl);
     };
-  }, [complete, date, shots, poses, settings, version, g, scale]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- names is derived from tlink + partnerName
+  }, [complete, date, shots, partners, poses, settings, version, g, scale, together, tlink, guest, names.host, names.guest]);
 
   async function download() {
     if (!strip) return;
@@ -102,10 +142,26 @@ export function KeepView() {
   }
 
   function startOver() {
-    // The next strip is a new session (and a new email).
+    // The next strip is a new session (and a new email); a Together room closes too.
     endSession();
     router.push("/booth");
   }
+
+  // Together Memory Wall (N5): the host's request goes out only with the guest's yes.
+  const shareOn = share.phase === "ready" && share.share.onWall;
+  useEffect(() => {
+    if (!together || guest || !shareOn || guestYes) return;
+    // The guest changed their mind: take the request back.
+    const t = window.setTimeout(() => setWall(false, ""), 0);
+    return () => window.clearTimeout(t);
+  }, [together, guest, shareOn, guestYes, setWall]);
+  const hostWall = useCallback(
+    (on: boolean, name: string) => {
+      room.send({ type: "consent", from: "host", onWall: on });
+      void setWall(on, name);
+    },
+    [room, setWall],
+  );
 
   const formats: { id: Format; title: string; sub: string }[] = [
     { id: "png", title: "Strip", sub: `PNG${look.premium ? " HD" : ""} · ${g?.inches.w ?? 2}×${g?.inches.h ?? 6} in` },
@@ -118,15 +174,23 @@ export function KeepView() {
     <StepSlide step={5}>
       {defs}
       <StepHeader
-        eyebrow="STEP 05 OF 05"
+        eyebrow={together ? "STEP 05 OF 05 · TOGETHER" : "STEP 05 OF 05"}
         title="Keep Your"
-        accent="Memories."
+        accent={together ? "Memories, Together." : "Memories."}
         hint={
-          <>
-            fresh from
-            <br />
-            the booth!&nbsp;&nbsp;↙
-          </>
+          together ? (
+            <>
+              two cities,
+              <br />
+              one strip!&nbsp;&nbsp;↙
+            </>
+          ) : (
+            <>
+              fresh from
+              <br />
+              the booth!&nbsp;&nbsp;↙
+            </>
+          )
         }
       />
       <div className="grid gap-5 lg:grid-cols-[760fr_512fr] lg:gap-6">
@@ -142,32 +206,18 @@ export function KeepView() {
           />
           {complete ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-8 sm:flex-row sm:gap-12">
-              <figure className="flex flex-col items-center gap-3">
               <div className={`${!look.premium && settings.layout === "2x2" ? "w-[min(260px,62vw)]" : "w-[min(150px,40vw)]"} -rotate-3`}>
                 {strip ? (
-                  <button
-                    type="button"
-                    onClick={() => setViewing(0)}
-                    aria-label="See every photo up close"
-                    className="block w-full cursor-zoom-in transition-transform duration-200 hover:scale-[1.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-step-mustard"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- local data URL from canvas */}
-                    <img
-                      src={strip.url}
-                      alt={`Your ${poses}-pose strip, ${look.lookLabel}${settings.caption ? `: ${settings.caption}` : ""}`}
-                      className="animate-develop w-full shadow-[0_14px_30px_rgb(0_0_0/0.5)]"
-                    />
-                  </button>
+                  // eslint-disable-next-line @next/next/no-img-element -- local data URL from canvas
+                  <img
+                    src={strip.url}
+                    alt={`Your ${poses}-pose strip, ${look.lookLabel}${settings.caption ? `: ${settings.caption}` : ""}`}
+                    className="animate-develop w-full shadow-[0_14px_30px_rgb(0_0_0/0.5)]"
+                  />
                 ) : (
                   <div className="aspect-[1/3] w-full animate-pulse bg-on-dark/10" style={{ aspectRatio: g ? `${g.width}/${g.height}` : "1/3" }} />
                 )}
               </div>
-                <figcaption className="text-center font-display text-[15px] leading-5 text-step-mustard italic">
-                  tap to see
-                  <br />
-                  every photo ↑
-                </figcaption>
-              </figure>
               {/* Live strip GIF: same frame as the strip, every photo moves (owner request, 7 Dec 2026). */}
               <figure className="flex flex-col items-center gap-3">
                 <div className={`${!look.premium && settings.layout === "2x2" ? "w-[min(260px,62vw)]" : "w-[min(150px,40vw)]"} relative rotate-3`}>
@@ -214,8 +264,12 @@ export function KeepView() {
           className="flex flex-col gap-5 rounded-md border-[1.5px] border-(--color-dashed) bg-cream px-5 py-6 shadow-[3px_3px_0_var(--color-ink)] md:px-7"
         >
           <div>
-            <p className="font-mono text-[11px] tracking-[0.16em] text-muted">YOUR STRIP IS READY</p>
-            <h2 className="mt-1 font-display text-[32px] leading-tight italic md:text-[36px]">Developed &amp; dried.</h2>
+            <p className="font-mono text-[11px] tracking-[0.16em] text-muted">
+              YOUR STRIP IS READY{together ? (guest ? " · GUEST" : " · HOST") : ""}
+            </p>
+            <h2 className="mt-1 font-display text-[32px] leading-tight italic md:text-[36px]">
+              {together ? "Developed & dried, for two." : <>Developed &amp; dried.</>}
+            </h2>
           </div>
           <ul className="flex flex-wrap gap-2 text-xs font-medium">
             <li className="rounded-full bg-paper-deep px-3 py-1.5">{look.premium ? "Premium booth · HD" : "Free booth"}</li>
@@ -229,7 +283,16 @@ export function KeepView() {
             </li>
             <li className="rounded-full bg-paper-deep px-3 py-1.5">{look.grid} strip</li>
           </ul>
-          {complete && <EmailStatus email={settings.email} delivery={delivery} onRetry={retry} onResend={resend} />}
+          {complete && !guest && <EmailStatus email={settings.email} delivery={delivery} onRetry={retry} onResend={resend} />}
+          {complete && guest && (
+            // Keep guest (73:4738): no email on this side (K15).
+            <div className="flex flex-col gap-1 rounded-md border-[1.5px] border-line bg-paper-deep/50 px-3.5 py-3">
+              <p className="text-sm font-medium">No email on your side, {tlink?.name}</p>
+              <p className="text-xs leading-[18px] text-muted">
+                {partnerName}&apos;s copy went by email — yours lives right here. Download it before you close this tab.
+              </p>
+            </div>
+          )}
           <div className="flex flex-col gap-3">
             <p className="font-mono text-xs font-bold tracking-[0.14em]">DOWNLOAD AS</p>
             <div role="radiogroup" aria-label="Download format" className="grid grid-cols-3 gap-2">
@@ -265,37 +328,43 @@ export function KeepView() {
           {complete && (
             <>
               <hr className="border-line" />
-              <ShareGroup view={share} onRetry={retryShare} onWall={setWall} />
+              {guest ? (
+                <WallConsent
+                  yes={guestYes}
+                  hostYes={hostYes}
+                  hostName={partnerName}
+                  onChange={(v) => {
+                    setGuestYes(v);
+                    room.send({ type: "consent", from: "guest", onWall: v });
+                  }}
+                />
+              ) : (
+                <ShareGroup
+                  view={share}
+                  onRetry={retryShare}
+                  onWall={together ? hostWall : setWall}
+                  needs={together ? { name: partnerName, yes: guestYes } : undefined}
+                />
+              )}
             </>
           )}
         </section>
       </div>
       <FooterBar
         step={5}
-        summaryLabel="YOUR STRIP"
-        summary={`${poses} poses · ${look.lookLabel} · ${filter.label}`}
-        back={{ label: "↺  Retake a pose", onClick: () => setPicker(true), disabled: !complete }}
+        summaryLabel={together ? "OUR STRIP" : "YOUR STRIP"}
+        summary={together ? `${names.host} + ${names.guest} · ${look.lookLabel} · ${filter.label}` : `${poses} poses · ${look.lookLabel} · ${filter.label}`}
+        // Only the host retakes in Together (N6).
+        back={guest ? undefined : { label: "↺  Retake a pose", onClick: () => setPicker(true), disabled: !complete }}
         next={{
           label: (
             <>
-              START A NEW STRIP <span aria-hidden className="text-lg">→</span>
+              {guest ? "MAKE MY OWN STRIP" : "START A NEW STRIP"} <span aria-hidden className="text-lg">→</span>
             </>
           ),
           onClick: startOver,
         }}
       />
-      <AnimatePresence>
-        {viewing !== null && complete && (
-          <PhotoViewer
-            shots={shots.slice(0, poses).map((s) => s!.canvas)}
-            start={viewing}
-            filter={settings.filter}
-            intensity={settings.filterIntensity}
-            glow={settings.glow}
-            onClose={closeViewer}
-          />
-        )}
-      </AnimatePresence>
       <AnimatePresence>
         {picker && (
           <RetakePicker
@@ -303,8 +372,9 @@ export function KeepView() {
             filterCss={css}
             onClose={closePicker}
             onPick={(i) => {
+              if (together) room.send({ type: "retake", from: "host", pose: i });
               retakePose(i);
-              router.push("/booth/capture?from=keep");
+              router.push(together ? "/booth/capture" : "/booth/capture?from=keep");
             }}
             retakes={retakes}
           />

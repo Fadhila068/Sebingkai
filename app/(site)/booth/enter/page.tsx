@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { EnterView } from "@/components/booth/EnterView";
+import { EnterStep } from "@/components/booth/EnterStep";
 
 export const metadata: Metadata = { title: "Enter the booth · photo/booth" };
 
 export default function EnterPage() {
-  return <EnterView />;
+  return <EnterStep />;
 }

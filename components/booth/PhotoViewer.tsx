@@ -2,14 +2,22 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { primaryButton, primaryDisabled } from "@/components/ui/Button";
 import { posePrompt } from "@/lib/booth/options";
 import { renderShot } from "@/lib/compose/draw";
 import type { FilterId } from "@/lib/filters/matrix";
 
+export interface ViewerShot {
+  /** Pose index in the strip (0-based). */
+  pose: number;
+  canvas: HTMLCanvasElement;
+}
+
 /**
- * Keep · every photo up close (owner request, 12 Dec 2026; derived screen in the style
- * of the Frame Detail lightbox). Each shot is shown big with the strip's look (filter +
- * glow), with ←/→, thumbnails and Esc.
+ * Capture · a taken photo up close (owner request, 12 Dec 2026: moved here from Keep;
+ * derived screen in the style of the Frame Detail lightbox). Each shot is shown big with
+ * the strip's look (filter + glow), with ←/→, thumbnails, Esc, and RETAKE THIS PHOTO
+ * (3 retakes per pose, K9).
  */
 export function PhotoViewer({
   shots,
@@ -18,23 +26,30 @@ export function PhotoViewer({
   intensity,
   glow,
   onClose,
+  retakesLeft,
+  onRetake,
 }: {
-  shots: HTMLCanvasElement[];
+  shots: ViewerShot[];
+  /** Pose to open on. */
   start: number;
   filter: FilterId;
   intensity: number;
   glow: number;
   onClose: () => void;
+  retakesLeft?: (pose: number) => number;
+  onRetake?: (pose: number) => void;
 }) {
   const reduce = useReducedMotion();
-  const [index, setIndex] = useState(start);
+  const [index, setIndex] = useState(() => Math.max(0, shots.findIndex((s) => s.pose === start)));
   const closeRef = useRef<HTMLButtonElement>(null);
   // The same look as the printed strip, rendered once per opening.
   const photos = useMemo(
-    () => shots.map((s) => renderShot(s, filter, intensity, glow).toDataURL("image/jpeg", 0.92)),
+    () => shots.map((s) => renderShot(s.canvas, filter, intensity, glow).toDataURL("image/jpeg", 0.92)),
     [shots, filter, intensity, glow],
   );
   const count = photos.length;
+  const pose = shots[index]?.pose ?? 0;
+  const left = retakesLeft?.(pose) ?? 0;
   const go = (d: number) => setIndex((i) => (i + d + count) % count);
 
   useEffect(() => {
@@ -73,8 +88,8 @@ export function PhotoViewer({
       >
         <div className="flex items-center justify-between gap-3 text-on-dark">
           <p className="font-mono text-[11px] font-bold tracking-[0.14em]">
-            PHOTO {index + 1} / {count}
-            <span className="ml-3 font-display text-base font-normal tracking-normal text-step-mustard italic">{posePrompt(index).prompt}</span>
+            PHOTO {pose + 1}
+            <span className="ml-3 font-display text-base font-normal tracking-normal text-step-mustard italic">{posePrompt(pose).prompt}</span>
           </p>
           <button
             ref={closeRef}
@@ -92,7 +107,7 @@ export function PhotoViewer({
             <motion.img
               key={index}
               src={photos[index]}
-              alt={`Photo ${index + 1}: ${posePrompt(index).prompt}`}
+              alt={`Photo ${pose + 1}: ${posePrompt(pose).prompt}`}
               className="max-h-[68svh] w-auto max-w-full rounded-xs bg-ink object-contain shadow-[0_14px_30px_rgb(0_0_0/0.5)]"
               initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -108,6 +123,22 @@ export function PhotoViewer({
           )}
         </div>
 
+        {onRetake && (
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onRetake(pose)}
+              disabled={left <= 0}
+              className={`${primaryButton} ${primaryDisabled} min-h-12 px-6 text-sm tracking-[0.12em]`}
+            >
+              <span aria-hidden className="text-base">↺</span> RETAKE THIS PHOTO
+            </button>
+            <p className="font-mono text-[10px] tracking-[0.14em] text-on-dark/70" aria-live="polite">
+              {left > 0 ? `${left} RETAKE${left === 1 ? "" : "S"} LEFT FOR THIS POSE` : "NO RETAKES LEFT FOR THIS POSE"}
+            </p>
+          </div>
+        )}
+
         {count > 1 && (
           <ol className="flex justify-center gap-2" aria-label="All photos">
             {photos.map((src, i) => (
@@ -115,7 +146,7 @@ export function PhotoViewer({
                 <button
                   type="button"
                   onClick={() => setIndex(i)}
-                  aria-label={`Photo ${i + 1}`}
+                  aria-label={`Photo ${shots[i].pose + 1}`}
                   aria-current={i === index ? "true" : undefined}
                   className={`block overflow-hidden rounded-xs border-2 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-dark ${
                     i === index ? "border-step-mustard" : "border-transparent opacity-60 hover:opacity-100"

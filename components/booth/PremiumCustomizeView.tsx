@@ -7,14 +7,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import type { Frame } from "@/lib/api/types";
 import type { SessionLink } from "@/lib/booth/link";
-import { CAPTION_MAX, filterOption } from "@/lib/booth/options";
+import { CAPTION_MAX } from "@/lib/booth/options";
 import { clearOrder, savedOrder } from "@/lib/booth/payment";
 import { checkSession, saveSession } from "@/lib/booth/remote";
-import { clampCaption, validateEmail } from "@/lib/booth/session";
+import { clampCaption, isTogether, validateEmail } from "@/lib/booth/session";
+import { pairNames, TogetherFields, validateHostName } from "@/components/together/TogetherFields";
 import { clearShots, getBooth, updateSettings, useBooth } from "@/lib/booth/store";
 import { premiumDesign } from "@/lib/frames/design";
 import { FooterBar, GroupLabel, StageTop, StepHeader, StepSlide } from "./BoothChrome";
-import { FilterChips, GlowControl, IntensitySlider, useToday } from "./Controls";
+import { useToday } from "./Controls";
 import { QrisModal } from "./QrisModal";
 import { StripPreview, useFilterCss } from "./StripPreview";
 import { useBoothLook } from "./useStripDesign";
@@ -31,7 +32,8 @@ const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-
 
 /**
  * Step 02 · Customize Premium (Figma 27:1115): the Frame Collection replaces color and
- * layout (dev note 27:1423). Caption stays (owner decision, 3 Dec 2026). "NEXT: ENTER BOOTH"
+ * layout (dev note 27:1423). Caption stays (owner decision, 3 Dec 2026); filter + Glow
+ * moved to Enter (owner request, 12 Dec 2026). "NEXT: ENTER BOOTH"
  * saves the session and opens the QRIS pop-up (73:3408) until the backend says paid.
  */
 export function PremiumCustomizeView() {
@@ -46,6 +48,12 @@ export function PremiumCustomizeView() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [payLink, setPayLink] = useState<SessionLink | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  // Together host on Premium (Figma D3b/D3c 73:3157, 73:3564): host pays, guest joins free (K8).
+  const together = isTogether(settings);
+  const pair = together ? pairNames(settings.together) : undefined;
+  const afterPay = together ? "/booth/together/invite" : "/booth/enter";
 
   const { allFrames: frames, framesError, retryFrames, frame } = look;
   // Default to the first published frame (Figma shows Retro Film picked).
@@ -53,17 +61,18 @@ export function PremiumCustomizeView() {
     if (frames?.length && !frames.some((f) => f.id === settings.frameId)) updateSettings({ frameId: frames[0].id });
   }, [frames, settings.frameId]);
 
-  const filter = filterOption(settings.filter);
   const shown = frames?.filter((f) => category === "all" || f.category === category) ?? [];
   const closePay = useCallback(() => setPayLink(null), []);
-  const paid = useCallback(() => router.push("/booth/enter"), [router]);
+  const paid = useCallback(() => router.push(afterPay), [router, afterPay]);
 
   async function next() {
     if (saving || !frame) return;
     const error = validateEmail(settings.email);
+    const hostError = together ? validateHostName(settings.together.hostName) : null;
     setEmailError(error);
-    if (error) {
-      emailRef.current?.focus();
+    setNameError(hostError);
+    if (error || hostError) {
+      (error ? emailRef : nameRef).current?.focus();
       return;
     }
     updateSettings({ email: settings.email.trim() });
@@ -76,7 +85,7 @@ export function PremiumCustomizeView() {
       const order = savedOrder(link.id);
       if (order && !order.itemLabel.endsWith(frame.name)) clearOrder();
       if ((await checkSession(api)) === "unpaid") setPayLink(link);
-      else router.push("/booth/enter");
+      else router.push(afterPay);
     } catch (e) {
       setSaveError(errorMessage(e));
     } finally {
@@ -88,9 +97,9 @@ export function PremiumCustomizeView() {
     <StepSlide step={2}>
       {defs}
       <StepHeader
-        eyebrow="STEP 02 OF 05 · PREMIUM"
+        eyebrow={together ? "STEP 02 OF 05 · TOGETHER" : "STEP 02 OF 05 · PREMIUM"}
         title="Pick Your"
-        accent="Frame."
+        accent={together ? "Frame, Together." : "Frame."}
         intro="Premium booths come with ready-made frames from the photo/booth studio. Each frame sets its own layout, border and caption — you just pick the mood."
         hint={
           <>
@@ -107,7 +116,7 @@ export function PremiumCustomizeView() {
           className="flex flex-col items-center justify-between gap-4 rounded-md bg-ink p-4 shadow-[5px_5px_0_var(--color-ink)] md:p-5 lg:min-h-[478px]"
         >
           <div className="w-full">
-            <StageTop left="LIVE PREVIEW" right={`${look.poses} POSES · 2×6 IN`} />
+            <StageTop left="LIVE PREVIEW" right={pair ? `${look.poses} POSES · ${pair.host} + ${pair.guest}`.toUpperCase() : `${look.poses} POSES · 2×6 IN`} />
           </div>
           <div className="grid flex-1 place-items-center py-2">
             <AnimatePresence mode="popLayout" initial={false}>
@@ -119,7 +128,7 @@ export function PremiumCustomizeView() {
                   exit={{ opacity: 0, scale: 0.97 }}
                   transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <StripPreview design={look.design} caption={settings.caption} date={date} filterCss={css} className="w-[min(176px,44vw)]" />
+                  <StripPreview design={look.design} caption={settings.caption} date={date} filterCss={css} pair={pair} className="w-[min(176px,44vw)]" />
                 </motion.div>
               ) : (
                 <div key="loading" className="aspect-[1/3] w-[min(176px,44vw)] animate-pulse rounded-xs bg-on-dark/10" aria-hidden />
@@ -178,16 +187,6 @@ export function PremiumCustomizeView() {
               </div>
             )}
           </div>
-          <div className="flex flex-col gap-3">
-            <GroupLabel label="FILTER" value={filter.label} />
-            <FilterChips value={settings.filter} onChange={(f) => updateSettings({ filter: f })} />
-            <IntensitySlider
-              value={settings.filterIntensity}
-              onChange={(filterIntensity) => updateSettings({ filterIntensity })}
-              disabled={settings.filter === "original"}
-            />
-            <GlowControl value={settings.glow} onChange={(glow) => updateSettings({ glow })} />
-          </div>
           <div className="grid gap-5 md:grid-cols-2 md:gap-4">
             <div className="flex flex-col gap-3">
               <GroupLabel label="CAPTION" value="optional" id="caption-label" />
@@ -206,7 +205,11 @@ export function PremiumCustomizeView() {
               </div>
             </div>
             <div className="flex flex-col gap-3">
-              <GroupLabel label="EMAIL" value="strip sent here" id="email-label" />
+              <GroupLabel
+                label={together ? "YOUR EMAIL · HOST" : "EMAIL"}
+                value={together ? `${settings.together.partnerName.trim() || "they"} ${settings.together.partnerName.trim() ? "gets" : "get"} a link` : "strip sent here"}
+                id="email-label"
+              />
               <input
                 ref={emailRef}
                 type="email"
@@ -236,17 +239,29 @@ export function PremiumCustomizeView() {
               </p>
             </div>
           </div>
+          {together && (
+            <TogetherFields
+              ref={nameRef}
+              value={settings.together}
+              nameError={nameError}
+              onChange={(v) => {
+                const next = { ...settings.together, ...v };
+                updateSettings({ together: next });
+                if (nameError) setNameError(validateHostName(next.hostName));
+              }}
+            />
+          )}
         </section>
       </div>
       <FooterBar
         step={2}
         summaryLabel="YOU PICKED"
-        summary={`Premium · ${look.lookLabel} · ${filter.label}`}
-        back={{ label: "←  Back", href: "/booth" }}
+        summary={together ? `Premium · Together · ${look.lookLabel}` : `Premium · ${look.lookLabel} · ${look.poses} poses`}
+        back={{ label: "←  Back", href: together ? "/booth/together" : "/booth" }}
         next={{
           label: (
             <>
-              {saving ? "SAVING…" : "NEXT: ENTER BOOTH"} <span aria-hidden className="text-lg">→</span>
+              {saving ? "SAVING…" : together ? "NEXT: INVITE YOUR PERSON" : "NEXT: ENTER BOOTH"} <span aria-hidden className="text-lg">→</span>
             </>
           ),
           onClick: next,
@@ -255,7 +270,15 @@ export function PremiumCustomizeView() {
         note={saveError && <span role="alert">{saveError}</span>}
       />
       <AnimatePresence>
-        {payLink && <QrisModal link={payLink} email={settings.email.trim()} onClose={closePay} onPaid={paid} />}
+        {payLink && (
+          <QrisModal
+            link={payLink}
+            email={settings.email.trim()}
+            onClose={closePay}
+            onPaid={paid}
+            together={pair ? { partner: settings.together.partnerName.trim() } : undefined}
+          />
+        )}
       </AnimatePresence>
     </StepSlide>
   );

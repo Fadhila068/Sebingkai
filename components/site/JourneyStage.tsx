@@ -328,16 +328,22 @@ function Traveller({
   );
 }
 
+/** Length along the path closest to a point: coarse pass, then a fine pass around the best hit
+ *  (getPointAtLength is slow, so a 2 px scan of the whole road cost seconds on phones). */
 function nearestLength(path: SVGPathElement, target: Point) {
   const total = path.getTotalLength();
-  let best = 0;
-  let bestDist = Infinity;
-  for (let len = 0; len <= total; len += 2) {
-    const p = path.getPointAtLength(len);
-    const d = (p.x - target.x) ** 2 + (p.y - target.y) ** 2;
-    if (d < bestDist) [best, bestDist] = [len, d];
-  }
-  return best;
+  const scan = (from: number, to: number, step: number, start: number) => {
+    let best = start;
+    let bestDist = Infinity;
+    for (let len = Math.max(0, from); len <= Math.min(total, to); len += step) {
+      const p = path.getPointAtLength(len);
+      const d = (p.x - target.x) ** 2 + (p.y - target.y) ** 2;
+      if (d < bestDist) [best, bestDist] = [len, d];
+    }
+    return best;
+  };
+  const rough = scan(0, total, 24, 0);
+  return scan(rough - 24, rough + 24, 2, rough);
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));

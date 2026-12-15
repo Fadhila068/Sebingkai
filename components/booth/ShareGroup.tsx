@@ -18,10 +18,13 @@ export function ShareGroup({
   view,
   onRetry,
   onWall,
+  needs,
 }: {
   view: ShareView;
   onRetry: () => void;
   onWall: (on: boolean, name: string) => void;
+  /** Together host: the guest has to say yes too (N5). */
+  needs?: { name: string; yes: boolean };
 }) {
   const ids = useId();
   const share = view.phase === "ready" ? view.share : null;
@@ -57,13 +60,17 @@ export function ShareGroup({
             Add to the Memory Wall
           </p>
           <p id={`${ids}-wall-note`} className="text-xs leading-[18px] text-muted" role="status" aria-live="polite">
-            <WallNote status={status} />
+            {needs && !needs.yes && !share?.onWall ? (
+              <>Goes up only if you both say yes — {needs.name} switches it on in their Keep.</>
+            ) : (
+              <WallNote status={status} />
+            )}
           </p>
         </div>
         <Switch
           checked={share?.onWall ?? false}
           onChange={(on) => onWall(on, name)}
-          disabled={busy}
+          disabled={busy || (!!needs && !needs.yes && !share?.onWall)}
           aria-labelledby={`${ids}-wall`}
           aria-describedby={`${ids}-wall-note`}
         />

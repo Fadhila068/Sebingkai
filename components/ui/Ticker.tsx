@@ -23,10 +23,10 @@ export function Ticker() {
       ref={ref}
       className="ticker relative z-10 flex h-10 items-center overflow-hidden bg-ink"
       data-paused={!visible}
-      aria-label="Smile, flash, develop, keep"
-      role="marquee"
+      // Decoration only: screen readers skip it (it would repeat the same four words).
+      aria-hidden
     >
-      <div className="animate-ticker flex shrink-0 whitespace-pre font-mono text-xs tracking-[0.2em] text-on-dark" aria-hidden>
+      <div className="animate-ticker flex shrink-0 whitespace-pre font-mono text-xs tracking-[0.2em] text-on-dark">
         <span>{run}</span>
         <span>{run}</span>
       </div>

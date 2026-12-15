@@ -29,12 +29,16 @@ export function QrisModal({
   email,
   onClose,
   onPaid,
+  together,
 }: {
   link: SessionLink;
   email: string;
   onClose: () => void;
   onPaid: () => void;
+  /** Together host (Figma D3c 73:3564): one payment for both; the guest joins free (K8). */
+  together?: { partner: string };
 }) {
+  const partner = together?.partner || "them";
   const reduced = useReducedMotion();
   const [order, setOrder] = useState<Order | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
@@ -213,7 +217,7 @@ export function QrisModal({
         <div className="flex items-center justify-between gap-4">
           <p className="flex items-center gap-2 font-mono text-xs tracking-[0.16em] text-curtain-red">
             <span aria-hidden className="h-[1.5px] w-6 bg-curtain-red" />
-            PREMIUM · PAY TO UNLOCK
+            {together ? "PREMIUM · TOGETHER · HOST PAYS" : "PREMIUM · PAY TO UNLOCK"}
           </p>
           <button
             type="button"
@@ -226,10 +230,12 @@ export function QrisModal({
         </div>
         <div>
           <h2 id="qris-title" className="font-display text-[30px] leading-tight sm:text-[36px]">
-            Scan to unlock your booth.
+            {together ? "Unlock the booth for two." : "Scan to unlock your booth."}
           </h2>
           <p id="qris-body" className="mt-2 text-[15px] leading-[23px] text-muted">
-            Pay once with any QRIS app — GoPay, OVO, DANA, ShopeePay or m-banking. The booth opens the moment your payment lands.
+            {together
+              ? `One payment covers both of you — ${together.partner || "your person"} joins free. Scan with any QRIS app: GoPay, OVO, DANA, ShopeePay or m-banking.`
+              : "Pay once with any QRIS app — GoPay, OVO, DANA, ShopeePay or m-banking. The booth opens the moment your payment lands."}
           </p>
         </div>
 
@@ -273,7 +279,7 @@ export function QrisModal({
             <dd>{rupiah(order?.amount ?? 15000)}</dd>
           </div>
           <div className="flex justify-between gap-4 text-muted">
-            <dt>Strip goes to</dt>
+            <dt>{together ? "Host strip goes to" : "Strip goes to"}</dt>
             <dd className="truncate text-ink">{email}</dd>
           </div>
         </dl>
@@ -306,7 +312,7 @@ export function QrisModal({
               disabled={!order || phase.kind === "checking" || phase.kind === "paid" || phase.kind === "loading"}
               className={`${primaryButton} ${primaryDisabled} min-h-[53px] flex-1 px-5 font-mono text-sm tracking-[0.08em]`}
             >
-              {phase.kind === "checking" ? "CHECKING…" : "I'VE PAID — ENTER BOOTH  →"}
+              {phase.kind === "checking" ? "CHECKING…" : together ? `I'VE PAID — INVITE ${partner.toUpperCase()}  →` : "I'VE PAID — ENTER BOOTH  →"}
             </button>
           )}
         </div>

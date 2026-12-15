@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useRef } from "react";
+import { Suspense, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BOOTHS, type BoothOption } from "@/lib/booth/options";
 import { updateSettings, useBooth } from "@/lib/booth/store";
@@ -19,7 +19,7 @@ const WAVE_STEP_MS = 180;
  * (BoothArt), which plays on hover and while picked.
  * Reduced motion: state change only.
  */
-function BoothCard({ booth, index, selected, onPick }: { booth: BoothOption; index: number; selected: boolean; onPick: () => void }) {
+export function BoothCard({ booth, index, selected, onPick }: { booth: BoothOption; index: number; selected: boolean; onPick: () => void }) {
   const reduce = useReducedMotion();
   const artRef = useRef<SVGSVGElement>(null);
   const hover = useArtPlayback(artRef, ART_CYCLE_MS[booth.id], selected, WAVE_START_MS + index * WAVE_STEP_MS);
@@ -114,8 +114,6 @@ export function BoothChooser() {
   const router = useRouter();
   const { settings } = useBooth();
   const picked = BOOTHS.find((b) => b.id === settings.booth) ?? null;
-  // Set by Enter/Capture/Keep when the saved session has expired.
-  const expired = useSearchParams().get("expired") === "1";
 
   const next = !picked
     ? { label: "PICK A BOOTH FIRST", onClick: () => undefined, disabled: true }
@@ -152,7 +150,12 @@ export function BoothChooser() {
         note={
           picked && "comingSoon" in picked.next
             ? picked.next.comingSoon
-            : expired && <span role="status">Your last booth session expired, so we started a fresh one.</span>
+            : (
+                // Only this note reads the URL, so the rest of the page is in the first HTML.
+                <Suspense fallback={null}>
+                  <ExpiredNote />
+                </Suspense>
+              )
         }
       />
     </StepSlide>
@@ -165,4 +168,10 @@ function NextLabel({ text }: { text: string }) {
       {text} <span aria-hidden className="text-lg">→</span>
     </>
   );
+}
+
+/** Set by Enter/Capture/Keep (`?expired=1`) when the saved session has expired. */
+function ExpiredNote() {
+  const expired = useSearchParams().get("expired") === "1";
+  return expired ? <span role="status">Your last booth session expired, so we started a fresh one.</span> : null;
 }
