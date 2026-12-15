@@ -72,6 +72,10 @@ Untuk mencoba state error di mode mock (khusus `npm run dev`), tambahkan `?mock=
 
 Tanpa skenario, QRIS di mode mock otomatis dianggap **dibayar ± 8 detik** setelah pop-up muncul, seolah-olah sudah di-scan. Strip yang dikirim ke Memory Wall **menunggu persetujuan di admin panel** (`/admin/wall`), kecuali dengan `?mock=wall-auto`. Gambar strip dan art frame di mode mock hanya tersimpan di perangkat itu, jadi link `/s/...`, wall, dan frame baru hanya tampil di browser yang sama.
 
+#### Together (mode mock)
+
+Dua orang disimulasikan dengan **dua tab di browser yang sama**: tab 1 sebagai host (Step 01 → Together → Customize → Invite), lalu buka link undangan `/t/KODE` di tab 2 sebagai tamu. Keduanya terhubung lewat `BroadcastChannel`, jadi tidak bisa antar-perangkat sampai backend menyediakan Supabase Realtime (fase 8). Catatan: sebagian browser hanya memberi kamera ke satu tab sekaligus.
+
 #### Admin panel (mode mock)
 
 Buka `/admin`, lalu masuk dengan akun demo yang ada di `lib/api/mock/fixtures/admin-account.json`. Akun ini hanya berlaku di mode mock; di mode live, akun admin dikelola backend (cookie httpOnly). Di mode mock:

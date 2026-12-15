@@ -1,6 +1,6 @@
 # API Contract — photo/booth (v1)
 
-> Status: **v1, 30 Nov 2026.** Keputusan utama sudah disepakati dengan rekan backend (lihat "Keputusan"). Fase 3–6 frontend (2–11 Des 2026) memakai bagian 1–5 dan 7 lewat mock; ada 24 pertanyaan terbuka (Q1–Q24) di bagian akhir yang perlu dijawab rekan backend.
+> Status: **v1, 30 Nov 2026.** Keputusan utama sudah disepakati dengan rekan backend (lihat "Keputusan"). Fase 3–7 frontend (2–12 Des 2026) memakai bagian 1–7 lewat mock; ada 28 pertanyaan terbuka (Q1–Q28) di bagian akhir yang perlu dijawab rekan backend.
 > Backend bebas memilih stack. Yang mengikat hanya bentuk HTTP di bawah ini.
 > Frontend memakai mock dengan bentuk yang sama (`lib/api/mock`) sampai endpoint asli siap.
 > Sumber kebutuhan: `docs/PRD.md`.
@@ -230,3 +230,12 @@ Diajukan frontend setelah masukan pemilik (12 Des 2026):
 | Q22 | Bolehkah `Session.settings` menyimpan `glow` (efek pencerah wajah, 0–100)? | Ya, opsional; tidak ada = mati. Efeknya digambar di browser seperti filter, backend cukup menyimpannya |
 | Q23 | Bisakah sesi punya nomor urut (`Session.number`, 1, 2, 3, …) untuk nama file? | Ya, dibuat backend saat `POST /sessions`. File unduhan dan **lampiran email** memakai nama `photobooth-0042-strip.png` (nomor 4 digit, lebih panjang bila perlu). Frontend memakai tanggal bila nomor tidak ada |
 | Q24 | Frame `tier: "free"` dari admin dipakai di booth Free: sesi Free mengirim `frameId` + `layout` frame itu. Bolehkah, dan bolehkah `GET /sessions/{id}/frames/{frameId}/overlay` untuk frame gratis tanpa pembayaran? | Ya untuk keduanya. Art Premium tetap hanya untuk sesi yang sudah dibayar. Menggantikan asumsi Q20 |
+
+Diajukan frontend di fase 7a (12 Des 2026), untuk Together:
+
+| # | Pertanyaan | Asumsi frontend sementara |
+|---|---|---|
+| Q25 | Body `POST /sessions/{id}/room`? | `{ hostName (≤ 20, wajib), partnerName? (≤ 20), message? (≤ 80) }` → `{ code, joinUrl, expiresAt }`. Idempoten: room yang masih terbuka untuk sesi itu dikembalikan (nama/pesan diperbarui). Sesi harus `mode: "together"` (`409 NOT_TOGETHER`), Premium harus sudah dibayar (`402`). Kode 4 karakter tanpa huruf mirip (0/O, 1/I/L), tidak peka huruf besar-kecil |
+| Q26 | Bentuk `GET /rooms/{code}` dan `POST /rooms/{code}/join`? | `{ room: RoomInfo }` dengan `code, hostName, partnerName?, guestName?, message?, messageAt?, tier, settings, frameName?, status ("open" \| "full" \| "expired"), seatsLeft, expiresAt`. Join body `{ guestName }` → `{ guestToken, room }`; `404 ROOM_NOT_FOUND`, `409 ROOM_FULL`, `410 ROOM_EXPIRED` |
+| Q27 | Event realtime tambahan di channel `room:{code}`? | Selain tabel di atas, frontend memakai: `hello` (status diri tiap 2 detik: peran, nama, tahap, cek kamera/cahaya, zona waktu — pengganti Presence bila lebih mudah), `ping`/`pong` (latensi), `settings` dari host berisi `countdown, shutterSound, filter, filterIntensity, glow` (satu look per strip), `go` (host menekan START TOGETHER, berisi `startAt`), `leave`. Tamu yang diam > ± 6 detik dianggap pergi |
+| Q28 | Event Together saat foto (fase 7b)? | Di channel `room:{code}`: `countdown` dari host `{ pose, take, at (jam host, ms), seconds }` — kedua sisi menghitung mundur ke `at` (selisih jam diukur lewat `ping`/`pong`); `retake { pose, take }` (hanya host); `done` (host menekan SEE OUR STRIP); `consent { yes }` (persetujuan Memory Wall tiap orang). Foto dan klip **tidak** lewat server: dikirim langsung lewat data channel WebRTC "booth" (JPEG lebar maks. 1024 px, potongan 60 KB). Yang perlu dari backend: sinyal WebRTC (`signal` offer/answer/candidate) di channel yang sama dan `GET /rooms/{code}/turn` → `{ iceServers }` (Cloudflare TURN). Pertanyaan: apakah upload strip tamu perlu disimpan di server, dan apakah wall cukup memakai satu flag `wall` di sesi host yang baru dikirim setelah kedua `consent` = yes? |

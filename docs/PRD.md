@@ -76,14 +76,14 @@ Prioritas MoSCoW: **Must** wajib di versi pertama, **Should** penting tetapi bis
 |---|---|---|---|
 | F1 | Homepage, How it works, menu (Home, How it works, Frames, Community) | Must | Tombol START membuka Step 01 |
 | F2 | Step 01: pilih 5 booth | Must | Panel "YOU PICKED" berubah sesuai pilihan; NEXT membuka alur booth tersebut |
-| F3 | Customize Free | Must | Warna, filter (8) + intensitas, layout, caption ≤ 30 karakter, tanggal; live preview langsung berubah |
+| F3 | Customize Free | Must | Warna, layout, caption ≤ 30 karakter, tanggal; live preview langsung berubah. Filter (8) + intensitas + Glow dipilih di Enter, di samping kamera live (keputusan 12 Des 2026) |
 | F4 | Field email + persetujuan privasi | Must | Format email divalidasi; ada baris tautan Kebijakan Privasi di bawah field |
 | F5 | Customize Premium | Must | Galeri frame per kategori; frame menentukan layout, pose, caption; pratinjau sebelum bayar memakai thumbnail resolusi rendah |
 | F6 | Pesanan + ID transaksi unik | Must | Dicatat saat pesanan dibuat, termasuk transaksi yang gagal |
 | F7 | Pop-up QRIS dinamis | Must | QR berisi nominal yang benar, timer kedaluwarsa, Save QR, status menunggu; pengaturan tetap tersimpan jika pop-up ditutup |
 | F8 | Validasi webhook pembayaran | Must | Sesi Premium hanya terbuka jika status paid, nominal cocok, ID cocok, signature valid. "I'VE PAID" hanya memeriksa status |
 | F9 | QR gagal/kedaluwarsa → QR baru | Must | Tanpa mengulang Customize |
-| F10 | Enter Booth | Must | Izin kamera, cek cahaya, posisi wajah, countdown 3/5/10 detik, toggle suara shutter |
+| F10 | Enter Booth | Must | Izin kamera, cek cahaya, posisi wajah (MediaPipe di perangkat; saran saja, tidak mengunci), countdown 3/5/10 detik, toggle suara shutter |
 | F11 | Capture | Must | Prompt pose, strip terisi bertahap, retake maks. 3 kali per pose |
 | F12 | Proses strip | Must | Satu file sesuai layout dan resolusi paket; GIF semua pose; PDF 300 dpi |
 | F13 | Keep: unduh PNG/GIF/PDF | Must | Bisa diunduh walau email belum sampai |
@@ -91,9 +91,9 @@ Prioritas MoSCoW: **Must** wajib di versi pertama, **Should** penting tetapi bis
 | F15 | Simpan data transaksi & sesi | Must | Tercatat: ID, booth, paket, nominal, status, email, waktu, link foto |
 | F16 | Frame Library + Frame Detail | Must | Katalog Premium + Free, filter kategori, Detail dengan zoom; hanya untuk melihat |
 | F17 | Filter Lab | Must | Kamera live tanpa merekam, 8 filter, intensitas, hold-to-compare, pilihan dibawa ke booth |
-| F18 | Together: room, invite, join | Must | Maks. 2 orang; link, QR, kode `/join`; tamu mengisi nama ≤ 20 karakter; room maks. 30 menit |
+| F18 | Together: room, invite, join | Must | Maks. 2 orang; link, QR, kode `/join`; host mengisi namanya (+ nama tamu dan catatan opsional) di Customize; tamu mengisi nama ≤ 20 karakter; room maks. 30 menit |
 | F19 | Together: sesi | Must | Dua kamera, kota & jam lokal dari zona waktu browser, latensi, checklist kedua orang, countdown sinkron (dipilih host), retake hanya oleh host |
-| F20 | Together: hasil | Must | Satu strip berisi kedua orang + nama; host via email, tamu unduh/share |
+| F20 | Together: hasil | Must | Satu strip berisi kedua orang + nama (tiap slot dibagi dua: host kiri, tamu kanan); host via email, tamu unduh (tanpa link share, keputusan 12 Des 2026) |
 | F21 | Admin panel: frame | Must | Admin login, upload frame (overlay, slot, kategori, tier, publish); frame baru muncul tanpa deploy. Slot terdeteksi otomatis dari area transparan art; frame Premium dan Free (Free tampil di Customize Free, keputusan 12 Des 2026) |
 | F22 | Share link `/s/[slug]` | Should | Link publik ke strip, bisa disalin |
 | F23 | Memory Wall | Should | Opt-in di Keep (default mati) → moderasi admin → tampil. Awalnya contoh statis, digantikan strip asli satu per satu. Strip Together butuh persetujuan host dan tamu. Strip tampil utuh; nama opsional (maks. 20 karakter) diisi di Keep; tap = tampilan besar; halaman penuh di `/community` |
@@ -158,6 +158,6 @@ Next.js (App Router) + TypeScript + Tailwind CSS; Supabase (Postgres, Storage, R
 | Pembayaran | Halaman QRIS sebelum email | Pop-up QRIS di akhir Customize | Keputusan K2 |
 | Hasil | Satu file | PNG, GIF, PDF + share link | Desain |
 | Komunitas | — | Memory Wall dengan moderasi admin, nama opsional di bawah strip | Desain + K7, K14, keputusan 10 Des 2026 (§4.11) |
-| Filter | Semua filter | 8 filter + intensitas + Filter Lab, plus Glow (pencerah wajah) | Desain + N1 + keputusan 12 Des 2026 |
+| Filter | Semua filter | 8 filter + intensitas + Filter Lab, plus Glow (pencerah wajah); dipilih di Enter, bukan Customize | Desain + N1 + keputusan 12 Des 2026 |
 | Together | Tunggu 10 menit | Link/QR/kode, room maks. 30 menit, nama tamu di strip | Desain + N3 |
 | Admin | Could | Must (kelola frame) | Keputusan K3 |
